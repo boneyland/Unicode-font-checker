@@ -1,0 +1,152 @@
+/** Reads just enough of a TrueType, OpenType or collection file to know which characters it has. */
+export interface Face {
+  index: number;
+  color: boolean;
+  has(cp: number): boolean;
+}
+
+const COLOR_TABLES = ['COLR', 'CBDT', 'sbix', 'SVG '];
+const SIGNATURES = [0x00010000, 0x4f54544f /* OTTO */, 0x74727565 /* true */];
+const COLLECTION = 0x74746366; /* ttcf */
+
+type Tables = Map<string, { offset: number; length: number }>;
+
+async function read(blob: Blob, offset: number, length: number): Promise<DataView> {
+  if (offset + length > blob.size) throw new Error('Truncated font');
+  return new DataView(await blob.slice(offset, offset + length).arrayBuffer());
+}
+
+async function readTables(blob: Blob, offset: number): Promise<Tables> {
+  const head = await read(blob, offset, 12);
+  if (!SIGNATURES.includes(head.getUint32(0))) throw new Error('Not a font');
+  const count = head.getUint16(4);
+  const dir = await read(blob, offset + 12, count * 16);
+  const tables: Tables = new Map();
+  for (let i = 0; i < count * 16; i += 16) {
+    const tag = String.fromCharCode(dir.getUint8(i), dir.getUint8(i + 1), dir.getUint8(i + 2), dir.getUint8(i + 3));
+    tables.set(tag, { offset: dir.getUint32(i + 8), length: dir.getUint32(i + 12) });
+  }
+  return tables;
+}
+
+async function readTable(blob: Blob, tables: Tables, tag: string): Promise<DataView> {
+  const t = tables.get(tag);
+  if (!t) throw new Error(`No ${tag} table`);
+  return read(blob, t.offset, t.length);
+}
+
+function postscriptNames(name: DataView): string[] {
+  const strings = name.getUint16(4);
+  const out: string[] = [];
+  for (let i = 0; i < name.getUint16(2); i++) {
+    const r = 6 + i * 12;
+    if (name.getUint16(r + 6) !== 6) continue;
+    const wide = name.getUint16(r) !== 1;
+    const start = strings + name.getUint16(r + 10);
+    let text = '';
+    for (let j = 0; j < name.getUint16(r + 8); j += wide ? 2 : 1) {
+      text += String.fromCharCode(wide ? name.getUint16(start + j) : name.getUint8(start + j));
+    }
+    out.push(text);
+  }
+  return out;
+}
+
+type Range = [from: number, to: number];
+
+function charactersOf(cmap: DataView): Range[] {
+  // Prefer the subtable with the widest reach.
+  const ORDER = ['3,10', '0,6', '0,4', '3,1', '0,3', '0,2', '0,1', '0,0'];
+  let best = ORDER.length;
+  let at = 0;
+  for (let i = 0; i < cmap.getUint16(2); i++) {
+    const r = 4 + i * 8;
+    const rank = ORDER.indexOf(`${cmap.getUint16(r)},${cmap.getUint16(r + 2)}`);
+    if (rank !== -1 && rank < best) {
+      best = rank;
+      at = cmap.getUint32(r + 4);
+    }
+  }
+  if (best === ORDER.length) return []; // Symbol and legacy encodings say nothing about Unicode.
+
+  const ranges: Range[] = [];
+  const add = (from: number, to = from) => {
+    const last = ranges.at(-1);
+    if (last && from === last[1] + 1) last[1] = to;
+    else ranges.push([from, to]);
+  };
+  const u16 = (o: number) => cmap.getUint16(at + o);
+  const u32 = (o: number) => cmap.getUint32(at + o);
+  const format = u16(0);
+  if (format === 0) {
+    for (let c = 0; c < 256; c++) if (cmap.getUint8(at + 6 + c)) add(c);
+  } else if (format === 4) {
+    const size = u16(6);
+    for (let s = 0; s < size; s += 2) {
+      const end = u16(14 + s);
+      const start = u16(16 + size + s);
+      const delta = u16(16 + size * 2 + s);
+      const offsetAt = 16 + size * 3 + s;
+      const offset = u16(offsetAt);
+      for (let c = start; c <= end && c < 0xffff; c++) {
+        let glyph = c;
+        if (offset) {
+          const p = offsetAt + offset + (c - start) * 2;
+          // Some fonts point the final segment outside the table.
+          glyph = at + p + 2 <= cmap.byteLength ? u16(p) : 0;
+          if (!glyph) continue;
+        }
+        if ((glyph + delta) & 0xffff) add(c);
+      }
+    }
+  } else if (format === 6) {
+    for (let i = 0; i < u16(8); i++) if (u16(10 + i * 2)) add(u16(6) + i);
+  } else if (format === 12) {
+    for (let g = 0; g < u32(12); g++) {
+      const r = 16 + g * 12;
+      const start = u32(r) + (u32(r + 8) === 0 ? 1 : 0);
+      if (start <= u32(r + 4)) add(start, u32(r + 4));
+    }
+  } else {
+    throw new Error(`Unsupported cmap format ${format}`);
+  }
+  return ranges;
+}
+
+export async function openFace(blob: Blob, postscriptName?: string): Promise<Face> {
+  const head = await read(blob, 0, 12);
+  let index = 0;
+  let tables: Tables | undefined;
+  if (head.getUint32(0) === COLLECTION) {
+    const count = head.getUint32(8);
+    const offsets = await read(blob, 12, count * 4);
+    for (index = 0; index < count; index++) {
+      const candidate = await readTables(blob, offsets.getUint32(index * 4));
+      if (!postscriptName || postscriptNames(await readTable(blob, candidate, 'name')).includes(postscriptName)) {
+        tables = candidate;
+        break;
+      }
+    }
+    if (!tables) throw new Error(`No face named ${postscriptName}`);
+  } else {
+    tables = await readTables(blob, 0);
+  }
+
+  const ranges = charactersOf(await readTable(blob, tables, 'cmap')).sort((a, b) => a[0] - b[0]);
+  return {
+    index,
+    color: COLOR_TABLES.some((t) => tables.has(t)),
+    has(cp) {
+      let lo = 0;
+      let hi = ranges.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const [from, to] = ranges[mid]!;
+        if (cp < from) hi = mid - 1;
+        else if (cp > to) lo = mid + 1;
+        else return true;
+      }
+      return false;
+    },
+  };
+}
