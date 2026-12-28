@@ -77,3 +77,18 @@ test.each([
   install(query);
   await expect(scanLocalFonts(() => {})).rejects.toThrow('permission-denied');
 });
+
+test('only the last of several quick lookups reads every font', async () => {
+  const blob = vi.fn(async () => dejavu);
+  install(Array.from({ length: 30 }, (_, i) => ({ ...font(`Font ${i}`, 'Regular'), blob })));
+  const set = await scanLocalFonts(() => {});
+  blob.mockClear();
+  let controller = new AbortController();
+  const lookups = [0x301, 0x302, 0x303, 0x308].map((mark) => {
+    controller.abort();
+    controller = new AbortController();
+    return set.match([0x65, mark], controller.signal).then((m) => m.length, (e: Error) => e.name);
+  });
+  expect(await Promise.all(lookups)).toEqual(['AbortError', 'AbortError', 'AbortError', 30]);
+  expect(blob.mock.calls.length).toBeLessThanOrEqual(33);
+});

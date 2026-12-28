@@ -29,6 +29,8 @@ let lookup = 0;
 let typing = false;
 
 let subject: Subject | null = null;
+/** Ends the check of installed fonts for a character that is no longer shown. */
+let localCheck = new AbortController();
 let localFonts: LocalFontSet | null = null;
 let localState: LocalView = { state: localFontsSupported() ? 'idle' : 'unsupported' };
 
@@ -59,7 +61,13 @@ async function showLocal(s: Subject, container: HTMLElement) {
     return;
   }
   draw({ state: 'ready', set: localFonts, matches: null });
-  draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq) });
+  localCheck.abort();
+  const { signal } = (localCheck = new AbortController());
+  try {
+    draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq, signal) });
+  } catch (e) {
+    if (!signal.aborted) throw e;
+  }
 }
 
 async function scan() {
@@ -100,6 +108,7 @@ async function select(seq: Seq | null, focus = false) {
   const fonts = el('fonts');
   selected = seq;
   subject = null;
+  localCheck.abort();
   renderRow(el('row'), entered.length > 1 || truncated ? entered : [], selected, truncated);
   fonts.replaceChildren();
   if (!seq) {

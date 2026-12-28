@@ -16,7 +16,8 @@ declare global {
 export interface LocalFontSet {
   /** Fonts that could not be read. */
   skipped: number;
-  match(seq: Seq): Promise<LocalMatch[]>;
+  /** Stops reading fonts, and rejects, once the signal is aborted. */
+  match(seq: Seq, signal?: AbortSignal): Promise<LocalMatch[]>;
 }
 
 export const localFontsSupported = () => typeof globalThis.queryLocalFonts === 'function';
@@ -57,7 +58,7 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
 
   return {
     skipped,
-    async match(seq) {
+    async match(seq, signal) {
       const parts = requiredParts(seq);
       const families = new Map<string, LocalMatch>();
       for (const item of faces) {
@@ -69,9 +70,9 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
           continue;
         }
         // Styles of a family share their sequences, so shaping one is enough.
-        families.set(item.data.family, {
-          family: item.data.family, styles: [style], color: item.face.color, support: await supportOf(item, seq),
-        });
+        const support = await supportOf(item, seq);
+        signal?.throwIfAborted();
+        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support });
       }
       return [...families.values()];
     },

@@ -18,9 +18,22 @@ const CMAPS = {
   12: [...u16(12, 0), ...u32(28, 0, 1), ...u32(0x1f600, 0x1f601, 3)],
 };
 
-function face(format: keyof typeof CMAPS, name: string, offset: number): number[] {
-  const wide = format === 12;
-  const cmap = [...u16(0, 1), ...u16(3, wide ? 10 : 1), ...u32(12), ...CMAPS[format]];
+type Subtable = [platform: number, encoding: number, bytes: number[]];
+
+function cmapOf(subtables: Subtable[]): number[] {
+  let at = 4 + subtables.length * 8;
+  const records = subtables.flatMap(([platform, encoding, bytes]) => {
+    at += bytes.length;
+    return [...u16(platform, encoding), ...u32(at - bytes.length)];
+  });
+  return [...u16(0, subtables.length), ...records, ...subtables.flatMap(([, , bytes]) => bytes)];
+}
+
+const face = (format: keyof typeof CMAPS, name: string, offset: number) =>
+  faceWith([[3, format === 12 ? 10 : 1, CMAPS[format]]], name, offset);
+
+function faceWith(subtables: Subtable[], name = 'Test', offset = 0): number[] {
+  const cmap = cmapOf(subtables);
   const nameTable = [...u16(0, 1, 18), ...u16(3, 1, 0x409, 6, name.length * 2, 0), ...ascii(name).flatMap((c) => u16(c))];
   const start = offset + 12 + 32;
   return [
@@ -41,6 +54,18 @@ test.each([
   const f = await openFace(blob(face(format, 'Test', 0)));
   expect(present.map(f.has)).toEqual(present.map(() => true));
   expect(absent.map(f.has)).toEqual(absent.map(() => false));
+});
+
+test('a table in a format we cannot read gives way to one we can', async () => {
+  const unreadable = u16(10, 0, 0, 0);
+  const f = await openFace(blob(faceWith([[0, 3, CMAPS[6]], [3, 1, CMAPS[0]], [3, 10, unreadable]])));
+  expect([f.has(65), f.has(0x1f600)]).toEqual([true, false]);
+  await expect(openFace(blob(faceWith([[3, 10, unreadable]])))).rejects.toThrow('Unsupported');
+});
+test('a table that points outside the font does not hide a good one', async () => {
+  const bytes = faceWith([[3, 1, CMAPS[6]], [3, 10, []]]);
+  bytes.splice(44 + 4 + 8 + 4, 4, ...u32(0xffff));
+  expect((await openFace(blob(bytes))).has(0x41)).toBe(true);
 });
 
 test('a collection is searched by PostScript name', async () => {

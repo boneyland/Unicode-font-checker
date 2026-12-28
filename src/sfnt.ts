@@ -82,20 +82,24 @@ async function shapingFont(blob: Blob, tables: Tables): Promise<ArrayBuffer> {
 
 type Range = [from: number, to: number];
 
+const READABLE_FORMATS = [0, 4, 6, 12];
+
 function charactersOf(cmap: DataView): Range[] {
   // Prefer the subtable with the widest reach.
   const ORDER = ['3,10', '0,6', '0,4', '3,1', '0,3', '0,2', '0,1', '0,0'];
-  let best = ORDER.length;
-  let at = 0;
-  for (let i = 0; i < cmap.getUint16(2); i++) {
+  const subtables = Array.from({ length: cmap.getUint16(2) }, (_, i) => {
     const r = 4 + i * 8;
-    const rank = ORDER.indexOf(`${cmap.getUint16(r)},${cmap.getUint16(r + 2)}`);
-    if (rank !== -1 && rank < best) {
-      best = rank;
-      at = cmap.getUint32(r + 4);
-    }
-  }
-  if (best === ORDER.length) return []; // Symbol and legacy encodings say nothing about Unicode.
+    const offset = cmap.getUint32(r + 4);
+    return {
+      rank: ORDER.indexOf(`${cmap.getUint16(r)},${cmap.getUint16(r + 2)}`),
+      offset,
+      format: offset + 2 <= cmap.byteLength ? cmap.getUint16(offset) : null,
+    };
+  }).filter(({ rank }) => rank !== -1).sort((a, b) => a.rank - b.rank);
+  if (!subtables.length) return []; // Symbol and legacy encodings say nothing about Unicode.
+  const best = subtables.find(({ format }) => format !== null && READABLE_FORMATS.includes(format));
+  if (!best) throw new Error(`Unsupported cmap format ${subtables[0]!.format}`);
+  const { offset: at, format } = best;
 
   const ranges: Range[] = [];
   const add = (from: number, to = from) => {
@@ -105,7 +109,6 @@ function charactersOf(cmap: DataView): Range[] {
   };
   const u16 = (o: number) => cmap.getUint16(at + o);
   const u32 = (o: number) => cmap.getUint32(at + o);
-  const format = u16(0);
   if (format === 0) {
     for (let c = 0; c < 256; c++) if (cmap.getUint8(at + 6 + c)) add(c);
   } else if (format === 4) {
@@ -129,14 +132,12 @@ function charactersOf(cmap: DataView): Range[] {
     }
   } else if (format === 6) {
     for (let i = 0; i < u16(8); i++) if (u16(10 + i * 2)) add(u16(6) + i);
-  } else if (format === 12) {
+  } else {
     for (let g = 0; g < u32(12); g++) {
       const r = 16 + g * 12;
       const start = u32(r) + (u32(r + 8) === 0 ? 1 : 0);
       if (start <= u32(r + 4)) add(start, u32(r + 4));
     }
-  } else {
-    throw new Error(`Unsupported cmap format ${format}`);
   }
   return ranges;
 }
