@@ -48,7 +48,7 @@ export interface PublicFont {
   /** Self-hosted fonts: path with {shard}, one file per 1,024 code points. */
   file?: string;
   slices?: number[];
-  /** Set if the build found that the font has no table of variants. */
+  /** Set if the build found that the font has no variants, listed or shaped. */
   noVariants?: boolean;
 }
 

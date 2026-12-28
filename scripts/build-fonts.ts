@@ -5,10 +5,10 @@
  */
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import subsetFont from 'subset-font';
-import { isSequence, parseCoverage, requiredParts, seqKey } from '../src/font-index.ts';
+import { isSequence, parseCoverage, requiredParts, seqKey, variantOf } from '../src/font-index.ts';
 import { seqToString } from '../src/parse-input.ts';
 import { openFace } from '../src/sfnt.ts';
-import { openShaper } from '../src/shaping.ts';
+import { openShaper, openVariantShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
 import { buildShards, sliceMembers, toRanges, variantFor } from './font-shards.ts';
 import { source, type SourceName } from './sources.ts';
@@ -171,6 +171,16 @@ interface SelfHosted {
   sequences: string[];
 }
 
+/** Whether a font has any variants: listed in its character map, or one of Unicode's standard ones drawn by shaping. */
+async function hasVariants(data: ArrayBuffer, has: (cp: number) => boolean): Promise<boolean> {
+  if ((await openFace(new Blob([data]))).hasVariantTable) return true;
+  const standard = (await readFile(`${await source('ucd')}/StandardizedVariants.txt`, 'utf8')).matchAll(/^([0-9A-F]+) ([0-9A-F]+);/gm);
+  const variants = [...standard].map((m) => variantOf([parseInt(m[1]!, 16), parseInt(m[2]!, 16)])).filter((v) => v !== null);
+  if (!variants.length) throw new Error('No standard variants found');
+  const changes = await openVariantShaper(data);
+  return variants.some(({ base, selector }) => has(base) && changes(base, selector));
+}
+
 async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted> {
   const data = await readFile((await source(self.source)) + self.path);
   const cps = await readCharacterMap(data);
@@ -184,8 +194,8 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
   const all = new Set(cps);
   const sequences = await drawnSequences(self.font.family, (cp) => all.has(cp), async () => new Uint8Array(data).buffer);
   // Checked rather than assumed, so that a later version with variants isn't said to have none.
-  const { hasVariantTable } = await openFace(new Blob([new Uint8Array(data)]));
-  const font = { ...self.font, source: 'self' as const, file, slices: [...slices.keys()], ...(!hasVariantTable && { noVariants: true }) };
+  const variants = await hasVariants(new Uint8Array(data).buffer, (cp) => all.has(cp));
+  const font = { ...self.font, source: 'self' as const, file, slices: [...slices.keys()], ...(!variants && { noVariants: true }) };
   return { font, coverage: toRanges(cps), sequences };
 }
 

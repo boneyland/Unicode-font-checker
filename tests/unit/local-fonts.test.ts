@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { source } from '../../scripts/sources.ts';
-import { faceWith, LETTERS, VARIANTS } from './make-font.ts';
+import { faceWith, LETTERS, shapedVariantFont, VARIANTS } from './make-font.ts';
 import { localFontsSupported, scanLocalFonts } from '../../src/local-fonts.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -65,7 +65,7 @@ test('a font that can no longer be read is unchecked, not judged', async () => {
   expect((await set.match([0x65, 0x301]))[0]?.support).toBe('unchecked');
 });
 
-test('a font without a variant table has only the base character', async () => {
+test('a font that neither lists nor shapes a variant has only the base character', async () => {
   install([font('Alpha', 'Regular')]);
   const set = await scanLocalFonts(() => {});
   expect((await set.match([0x2264, 0xfe00]))[0]?.support).toBe('base');
@@ -102,4 +102,15 @@ test('variants are looked up in the font', async () => {
   expect((await set.match([0x41, 0xe0101]))[0]?.support).toBe('base');
   // Mongolian selectors work by shaping, so the table says nothing about them.
   expect((await set.match([0x41, 0x180b]))[0]?.support).toBe('unchecked');
+});
+
+test('variants drawn by shaping rules count too', async () => {
+  const blob = vi.fn(async () => new Blob([new Uint8Array(shapedVariantFont())]));
+  install([{ ...font('Shaped', 'Regular'), blob }]);
+  const set = await scanLocalFonts(() => {});
+  expect((await set.match([0x41, 0xfe00]))[0]?.support).toBe('single');
+  expect((await set.match([0x42, 0xfe00]))[0]?.support).toBe('base');
+  expect((await set.match([0x41, 0xfe01]))[0]?.support).toBe('base');
+  blob.mockRejectedValue(new Error('removed'));
+  expect((await set.match([0x41, 0xfe00]))[0]?.support).toBe('unchecked');
 });

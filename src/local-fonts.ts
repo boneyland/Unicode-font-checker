@@ -1,6 +1,6 @@
 import { isSequence, isVariant, requiredParts, variantOf } from './font-index.ts';
 import { openFace, type Face } from './sfnt.ts';
-import { drawsAsOne } from './shaping.ts';
+import { drawsAsOne, openVariantShaper } from './shaping.ts';
 import type { LocalMatch, Seq, Support } from './types.ts';
 
 interface FontData {
@@ -50,7 +50,14 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
     if (isVariant(seq)) {
       const variant = variantOf(seq);
       if (!variant) return 'unchecked';
-      return face.hasVariant(variant.base, variant.selector) ? 'single' : 'base';
+      const { base, selector } = variant;
+      if (face.hasVariant(base, selector)) return 'single';
+      try {
+        // Some fonts draw variants by shaping rules instead of listing them.
+        return (await openVariantShaper(await face.shapingFont(await data.blob())))(base, selector) ? 'single' : 'base';
+      } catch {
+        return 'unchecked';
+      }
     }
     if (!isSequence(seq)) return 'single';
     try {

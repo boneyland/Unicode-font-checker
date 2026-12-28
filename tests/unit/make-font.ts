@@ -14,16 +14,17 @@ function cmapOf(subtables: Subtable[]): number[] {
   return [...u16(0, subtables.length), ...records, ...subtables.flatMap(([, , bytes]) => bytes)];
 }
 
-export function faceWith(subtables: Subtable[], name = 'Test', offset = 0): number[] {
-  const cmap = cmapOf(subtables);
+type Table = [tag: string, bytes: number[]];
+
+export function faceWith(subtables: Subtable[], name = 'Test', offset = 0, extra: Table[] = []): number[] {
   const nameTable = [...u16(0, 1, 18), ...u16(3, 1, 0x409, 6, name.length * 2, 0), ...ascii(name).flatMap((c) => u16(c))];
-  const start = offset + 12 + 32;
-  return [
-    ...u32(0x00010000), ...u16(2, 0, 0, 0),
-    ...ascii('cmap'), ...u32(0, start, cmap.length),
-    ...ascii('name'), ...u32(0, start + cmap.length, nameTable.length),
-    ...cmap, ...nameTable,
-  ];
+  const tables: Table[] = [...extra, ['cmap', cmapOf(subtables)], ['name', nameTable]];
+  let at = offset + 12 + tables.length * 16;
+  const directory = tables.flatMap(([tag, bytes]) => {
+    at += bytes.length;
+    return [...ascii(tag), ...u32(0, at - bytes.length, bytes.length)];
+  });
+  return [...u32(0x00010000), ...u16(tables.length, 0, 0, 0), ...directory, ...tables.flatMap(([, bytes]) => bytes)];
 }
 
 /** cmap format 6: A to E. */
@@ -37,3 +38,19 @@ export const VARIANTS = [
   ...u32(1), ...u24(0x41), 2,
   ...u32(1), ...u24(0x45), ...u16(5),
 ];
+
+/** A and B, where a GSUB rule, not the variant table, gives A another glyph before U+FE00. */
+export const shapedVariantFont = () => faceWith(
+  [[3, 10, [...u16(12, 0), ...u32(40, 0, 2), ...u32(0x41, 0x42, 1), ...u32(0xfe00, 0xfe00, 3)]]],
+  'Shaped', 0,
+  [
+    ['GSUB', [
+      ...u16(1, 0, 10, 30, 44),
+      ...u16(1), ...ascii('DFLT'), ...u16(8), ...u16(4, 0), ...u16(0, 0xffff, 1, 0), // script list
+      ...u16(1), ...ascii('ccmp'), ...u16(8), ...u16(0, 1, 0), // feature list
+      ...u16(1, 4), ...u16(4, 0, 1, 8), // lookup list, with one lookup for ligatures
+      ...u16(1, 18, 1, 8), ...u16(1, 4), ...u16(4, 2, 3), ...u16(1, 1, 1), // glyphs 1 and 3 become 4
+    ]],
+    ['maxp', [...u32(0x00005000), ...u16(5)]],
+  ],
+);
