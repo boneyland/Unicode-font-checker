@@ -21,3 +21,12 @@ test('a sequence joins its parts', () => {
 test('NUL cannot be written as an HTML or CSS escape', () => {
   expect(values([0])).toEqual(['00', '0000', 'Not encodable', 'Not encodable', '\\u0000', '\\u0000']);
 });
+test('U+0080 to U+009F: only five survive as an HTML escape, and all work in CSS', () => {
+  const range = Array.from({ length: 32 }, (_, i) => 0x80 + i);
+  const html = (cp: number) => encodings([cp]).find((e) => e.label === 'HTML')!.value;
+  expect(range.filter((cp) => html(cp) !== 'Not encodable')).toEqual([0x81, 0x8d, 0x8f, 0x90, 0x9d]);
+  expect(html(0x81)).toBe('&#x81;');
+  expect(html(0xa0)).toBe('&#xA0;');
+  expect(values([0x41, 0x80])[2]).toBe('Not encodable');
+  expect(values([0x80])[3]).toBe('\\80 ');
+});
