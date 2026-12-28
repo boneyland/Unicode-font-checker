@@ -133,6 +133,12 @@ test('an unchanged address adds nothing to the history', async ({ page }) => {
   await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
   expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
+test('a Korean syllable by name', async ({ page }) => {
+  await open(page, 'hangul syllable ga');
+  await expect(page.locator('#results li').first()).toContainText('U+AC00');
+  await page.getByRole('textbox').first().press('Enter');
+  await expect(heading(page)).toHaveText('HANGUL SYLLABLE GA');
+});
 test('no names match', async ({ page }) => {
   await open(page, 'zzzz');
   await expect(page.locator('#results')).toContainText('No characters named "zzzz".');
@@ -340,6 +346,9 @@ test('the flag of England is not credited to every black flag', async ({ page })
 test('a kanji with a variant selector still lists fonts', async ({ page }) => {
   await open(page, '\u845B\u{E0100}');
   await expect(downloads(page).getByRole('listitem').first()).toContainText('Has the base character. This variant was not checked.');
+  await expect(downloads(page).getByRole('status')).toHaveText(/^\d+ fonts? (has|have) the base character only\. \d+ were not checked for this variant\.$/);
+  await downloads(page).getByLabel('Font name').fill('gnu unifont');
+  await expect(downloads(page).getByRole('listitem').first()).toContainText('Has the base character, but not this variant');
 });
 
 test.describe('installed fonts', () => {

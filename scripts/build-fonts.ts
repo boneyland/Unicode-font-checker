@@ -7,6 +7,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import subsetFont from 'subset-font';
 import { isSequence, parseCoverage, requiredParts, seqKey } from '../src/font-index.ts';
 import { seqToString } from '../src/parse-input.ts';
+import { openFace } from '../src/sfnt.ts';
 import { openShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
 import { buildShards, sliceMembers, toRanges, variantFor } from './font-shards.ts';
@@ -182,7 +183,10 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
   const file = `font-files/${self.slug}/{shard}.woff2`;
   const all = new Set(cps);
   const sequences = await drawnSequences(self.font.family, (cp) => all.has(cp), async () => new Uint8Array(data).buffer);
-  return { font: { ...self.font, source: 'self', file, slices: [...slices.keys()] }, coverage: toRanges(cps), sequences };
+  // Checked rather than assumed, so that a later version with variants isn't said to have none.
+  const { hasVariantTable } = await openFace(new Blob([new Uint8Array(data)]));
+  const font = { ...self.font, source: 'self' as const, file, slices: [...slices.keys()], ...(!hasVariantTable && { noVariants: true }) };
+  return { font, coverage: toRanges(cps), sequences };
 }
 
 const { families, sequences } = process.argv.includes('--offline') ? ((await readJson(COVERAGE)) as Coverage) : await refresh();

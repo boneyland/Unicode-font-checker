@@ -1,33 +1,14 @@
-import { isSequence, isVariant, requiredParts } from '../font-index.ts';
 import type { LocalFontSet } from '../local-fonts.ts';
 import { seqToString } from '../parse-input.ts';
 import { asText, drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
 import type { LocalMatch, PublicMatch, Seq, Support } from '../types.ts';
-import { count, summary, type Subject } from './counts.ts';
+import { count, previewPieces, summary, supportLabel, type Subject } from './support.ts';
 import { h, pagedList } from './dom.ts';
 
 export type LocalView =
   | { state: 'unsupported' | 'denied' | 'failed' | 'idle' }
   | { state: 'scanning'; done: number; total: number }
   | { state: 'ready'; set: LocalFontSet; matches: LocalMatch[] | null };
-
-function supportLabel(support: Support, s: Subject): string | null {
-  if (isVariant(s.seq)) return 'Has the base character. This variant was not checked.';
-  if (!isSequence(s.seq)) return null;
-  if (support === 'single') return 'Draws it as one image';
-  // Scripts such as Devanagari are drawn correctly with several glyphs, so this is only a shortfall for emoji.
-  if (!s.isEmoji) return 'Has all the characters';
-  return support === 'pieces' ? 'Has the pieces only' : 'Has the pieces. Could not check if it combines them.';
-}
-
-/** The text a preview shows. Emoji that the font has but doesn't combine are shown as separate pieces. */
-function previewPieces(s: Subject, support: Support, color: boolean): Seq[] {
-  const parts = requiredParts(s.seq);
-  if (!isSequence(s.seq)) return [parts];
-  if (s.isEmoji && support === 'pieces') return parts.map((cp) => [cp]);
-  // U+FE0F asks for a color emoji, which would send the browser to another font.
-  return [color ? s.seq : s.seq.filter((cp) => cp !== 0xfe0f)];
-}
 
 const targets = new WeakMap<Element, { target: PreviewTarget; seq: Seq; pieces: Seq[]; color: boolean }>();
 const observer = new IntersectionObserver((entries) => {
@@ -123,7 +104,8 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
     container.replaceChildren(title, h('p', {}, 'No font in this index has it. The index covers Google Fonts, GNU Unifont and DejaVu Sans.'));
     return;
   }
-  const ordered = [...matches.filter((m) => m.support === 'single'), ...matches.filter((m) => m.support !== 'single')];
+  const RANK: Record<Support, number> = { single: 0, unchecked: 1, pieces: 1, base: 2 };
+  const ordered = matches.toSorted((a, b) => RANK[a.support] - RANK[b.support]);
   const categories = [...new Set(matches.map((m) => m.font.category))].sort();
   const name = h('input', { type: 'search', id: 'font-name', oninput: () => update() });
   const category = h('select', { id: 'font-category', onchange: () => update() },

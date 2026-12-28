@@ -24,7 +24,9 @@ const isTag = (cp: number) => cp >= 0xe0020 && cp <= 0xe007f;
 const isEmojiSelector = (cp: number) => cp === 0xfe0e || cp === 0xfe0f;
 /** Asks for one particular shape of the character before it. */
 const isVariantSelector = (cp: number) =>
-  (cp >= 0xfe00 && cp <= 0xfe0d) || (cp >= 0xe0100 && cp <= 0xe01ef) || (cp >= 0x180b && cp <= 0x180d) || cp === 0x180f;
+  (cp >= 0xfe00 && cp <= 0xfe0d) || (cp >= 0xe0100 && cp <= 0xe01ef) || isMongolianSelector(cp);
+/** Fonts handle these by shaping, so their table of variants says nothing about them. */
+const isMongolianSelector = (cp: number) => (cp >= 0x180b && cp <= 0x180d) || cp === 0x180f;
 /** These shape the characters around them, and fonts work without having a glyph for them. */
 const needsNoGlyph = (cp: number) =>
   cp === 0x200c || cp === 0x200d || isTag(cp) || isEmojiSelector(cp) || isVariantSelector(cp);
@@ -43,6 +45,13 @@ export const isSequence = (seq: Seq) => requiredParts(seq).length > 1 || (seq.le
 
 /** Whether this is one character with a selector for a particular shape, such as a Japanese name kanji. */
 export const isVariant = (seq: Seq) => seq.length > 1 && !isSequence(seq) && seq.some(isVariantSelector);
+
+/** The character and selector to look up in a font's table of variants, or null if that can't settle it. */
+export function variantOf(seq: Seq): { base: number; selector: number } | null {
+  const [base, selector] = seq;
+  if (seq.length !== 2 || !isVariantSelector(selector!) || isMongolianSelector(selector!)) return null;
+  return { base: base!, selector: selector! };
+}
 
 const expand = (set: string) => parseCoverage(set).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
 
@@ -65,7 +74,10 @@ export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
   const ids = first.filter((id) => others.every((set) => set.has(id)));
   if (!ids.length) return [];
   const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
-  if (isVariant(seq)) return ids.map((id) => ({ font: fonts[id]!, support: 'unchecked' }));
+  if (isVariant(seq)) {
+    const inTable = variantOf(seq) !== null;
+    return ids.map((id) => ({ font: fonts[id]!, support: inTable && fonts[id]!.noVariants ? 'base' : 'unchecked' }));
+  }
   let single: Set<number> | null = null;
   if (isSequence(seq)) {
     const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];

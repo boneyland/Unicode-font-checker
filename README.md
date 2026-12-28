@@ -2,7 +2,7 @@
 
 A web page that tells you what a character is and which fonts can render it.
 
-- Paste any character or emoji, type a code point (`U+1F600`, `1F600`, `0x1F600`, `\u00e9`, `&#233;`), or search by name (`snowman`).
+- Paste any character or emoji, type a code point (`U+1F600`, `1F600`, `0x1F600`, `\u00e9`, `\U0001F600`, `&#233;`), or search by name (`snowman`).
 - See its name, block, category, encodings, readings, emoji details and related characters.
 - See which Google Fonts, GNU Unifont and DejaVu fonts have it, each with a live preview.
 - In Chrome and Edge on a computer, see which of your installed fonts have it. Fonts are read in the browser and never uploaded.

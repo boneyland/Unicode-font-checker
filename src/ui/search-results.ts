@@ -1,6 +1,6 @@
 import { formatCp } from '../parse-input.ts';
 import type { SearchHit } from '../types.ts';
-import { count } from './counts.ts';
+import { count } from './support.ts';
 import { failure, h, pagedList, seqLink } from './dom.ts';
 import { glyph } from './glyph.ts';
 

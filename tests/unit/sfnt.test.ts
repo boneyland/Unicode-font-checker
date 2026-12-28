@@ -2,10 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { source } from '../../scripts/sources.ts';
 import { openFace } from '../../src/sfnt.ts';
-
-const u16 = (...v: number[]) => v.flatMap((n) => [(n >> 8) & 255, n & 255]);
-const u32 = (...v: number[]) => v.flatMap((n) => [(n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255]);
-const ascii = (s: string) => Array.from(s, (c) => c.charCodeAt(0));
+import { ascii, faceWith, LETTERS, u16, u32, VARIANTS } from './make-font.ts';
 
 const CMAPS = {
   0: [...u16(0, 262, 0), ...Array.from({ length: 256 }, (_, i) => (i === 65 ? 7 : 0))],
@@ -18,31 +15,9 @@ const CMAPS = {
   12: [...u16(12, 0), ...u32(28, 0, 1), ...u32(0x1f600, 0x1f601, 3)],
 };
 
-type Subtable = [platform: number, encoding: number, bytes: number[]];
-
-function cmapOf(subtables: Subtable[]): number[] {
-  let at = 4 + subtables.length * 8;
-  const records = subtables.flatMap(([platform, encoding, bytes]) => {
-    at += bytes.length;
-    return [...u16(platform, encoding), ...u32(at - bytes.length)];
-  });
-  return [...u16(0, subtables.length), ...records, ...subtables.flatMap(([, , bytes]) => bytes)];
-}
-
 const face = (format: keyof typeof CMAPS, name: string, offset: number) =>
   faceWith([[3, format === 12 ? 10 : 1, CMAPS[format]]], name, offset);
 
-function faceWith(subtables: Subtable[], name = 'Test', offset = 0): number[] {
-  const cmap = cmapOf(subtables);
-  const nameTable = [...u16(0, 1, 18), ...u16(3, 1, 0x409, 6, name.length * 2, 0), ...ascii(name).flatMap((c) => u16(c))];
-  const start = offset + 12 + 32;
-  return [
-    ...u32(0x00010000), ...u16(2, 0, 0, 0),
-    ...ascii('cmap'), ...u32(0, start, cmap.length),
-    ...ascii('name'), ...u32(0, start + cmap.length, nameTable.length),
-    ...cmap, ...nameTable,
-  ];
-}
 const blob = (bytes: number[]) => new Blob([new Uint8Array(bytes)]);
 
 test.each([
@@ -66,6 +41,20 @@ test('a table that points outside the font does not hide a good one', async () =
   const bytes = faceWith([[3, 1, CMAPS[6]], [3, 10, []]]);
   bytes.splice(44 + 4 + 8 + 4, 4, ...u32(0xffff));
   expect((await openFace(blob(bytes))).has(0x41)).toBe(true);
+});
+
+test('the variant table lists variants with a glyph of their own and those with the usual one', async () => {
+  const f = await openFace(blob(faceWith([[0, 5, VARIANTS], [3, 1, LETTERS]])));
+  const has = [[0x41, 0xe0100], [0x42, 0xe0100], [0x43, 0xe0100], [0x44, 0xe0100], [0x45, 0xe0100], [0x41, 0xe0101], [0x41, 0xfe00]];
+  expect(has.map(([cp, selector]) => f.hasVariant(cp!, selector!))).toEqual([true, true, true, false, true, false, false]);
+  expect(f.has(0x41)).toBe(true);
+  expect(f.hasVariantTable).toBe(true);
+  const plain = await openFace(blob(faceWith([[3, 1, LETTERS]])));
+  expect([plain.hasVariantTable, plain.hasVariant(0x41, 0xe0100)]).toEqual([false, false]);
+});
+test('a broken variant table does not lose the font', async () => {
+  const f = await openFace(blob(faceWith([[0, 5, VARIANTS.slice(0, 12)], [3, 1, LETTERS]])));
+  expect([f.has(0x41), f.hasVariant(0x41, 0xe0100)]).toEqual([true, false]);
 });
 
 test('a collection is searched by PostScript name', async () => {

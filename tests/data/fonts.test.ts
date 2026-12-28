@@ -40,6 +40,13 @@ test('selectors and non-joiners do not hide fonts', async () => {
   expect([...(await matches('\u845B\u{E0100}')).keys()]).toEqual([...(await matches('\u845B')).keys()]);
   expect([...(await matches('\u06CC\u200C')).keys()]).toEqual([...(await matches('\u06CC')).keys()]);
 });
+test('variants: GNU Unifont and DejaVu Sans have none, and Google Fonts are not checked', async () => {
+  const kanji = await matches('\u845B\u{E0100}');
+  expect(kanji.get('GNU Unifont')?.support).toBe('base');
+  expect(kanji.get('Noto Sans JP')?.support).toBe('unchecked');
+  expect((await matches('\u2268\ufe00')).get('DejaVu Sans')?.support).toBe('base');
+  expect((await matches('\u1820\u180b')).get('GNU Unifont')?.support).toBe('unchecked');
+});
 test('A', async () => expect((await matches('A')).has('Roboto')).toBe(true));
 test('中', async () => {
   const m = await matches('中');

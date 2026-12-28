@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { source } from '../../scripts/sources.ts';
+import { faceWith, LETTERS, VARIANTS } from './make-font.ts';
 import { localFontsSupported, scanLocalFonts } from '../../src/local-fonts.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -64,10 +65,10 @@ test('a font that can no longer be read is unchecked, not judged', async () => {
   expect((await set.match([0x65, 0x301]))[0]?.support).toBe('unchecked');
 });
 
-test('variants are unchecked', async () => {
+test('a font without a variant table has only the base character', async () => {
   install([font('Alpha', 'Regular')]);
   const set = await scanLocalFonts(() => {});
-  expect((await set.match([0x2264, 0xfe00]))[0]?.support).toBe('unchecked');
+  expect((await set.match([0x2264, 0xfe00]))[0]?.support).toBe('base');
 });
 
 test.each([
@@ -91,4 +92,14 @@ test('only the last of several quick lookups reads every font', async () => {
   });
   expect(await Promise.all(lookups)).toEqual(['AbortError', 'AbortError', 'AbortError', 30]);
   expect(blob.mock.calls.length).toBeLessThanOrEqual(33);
+});
+
+test('variants are looked up in the font', async () => {
+  // U+0041 with U+E0100 is listed; with U+E0101 it is not.
+  install([font('Kanji', 'Regular', new Blob([new Uint8Array(faceWith([[0, 5, VARIANTS], [3, 1, LETTERS]]))]))]);
+  const set = await scanLocalFonts(() => {});
+  expect((await set.match([0x41, 0xe0100]))[0]?.support).toBe('single');
+  expect((await set.match([0x41, 0xe0101]))[0]?.support).toBe('base');
+  // Mongolian selectors work by shaping, so the table says nothing about them.
+  expect((await set.match([0x41, 0x180b]))[0]?.support).toBe('unchecked');
 });

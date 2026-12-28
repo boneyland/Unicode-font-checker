@@ -1,6 +1,6 @@
 import { formatCp } from '../parse-input.ts';
 import type { Seq } from '../types.ts';
-import { count } from './counts.ts';
+import { count } from './support.ts';
 import { h, seqLink } from './dom.ts';
 import { glyph } from './glyph.ts';
 

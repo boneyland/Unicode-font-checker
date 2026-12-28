@@ -1,4 +1,4 @@
-import { isSequence, isVariant, requiredParts } from './font-index.ts';
+import { isSequence, isVariant, requiredParts, variantOf } from './font-index.ts';
 import { openFace, type Face } from './sfnt.ts';
 import { drawsAsOne } from './shaping.ts';
 import type { LocalMatch, Seq, Support } from './types.ts';
@@ -47,7 +47,11 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
   faces.sort((a, b) => a.data.family.localeCompare(b.data.family) || a.data.style.localeCompare(b.data.style));
 
   async function supportOf({ data, face }: (typeof faces)[number], seq: Seq): Promise<Support> {
-    if (isVariant(seq)) return 'unchecked';
+    if (isVariant(seq)) {
+      const variant = variantOf(seq);
+      if (!variant) return 'unchecked';
+      return face.hasVariant(variant.base, variant.selector) ? 'single' : 'base';
+    }
     if (!isSequence(seq)) return 'single';
     try {
       return (await drawsAsOne(await face.shapingFont(await data.blob()), seq)) ? 'single' : 'pieces';

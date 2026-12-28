@@ -21,12 +21,12 @@ const fonts: PublicFont[] = ['Heart', 'Woman', 'Both'].map((family, id) => ({
 }));
 const shards = buildShards(['10084', '128105', '10084,128105,128640'].map(parseCoverage));
 
-function serve(missing: string[] = []) {
+function serve(missing: string[] = [], extra: Record<number, Partial<PublicFont>> = {}) {
   vi.stubGlobal('fetch', async (url: string) => {
     const path = url.replace('./data/', '');
     if (missing.includes(path)) return new Response('', { status: 500 });
     const files: Record<string, unknown> = {
-      'fonts.json': fonts,
+      'fonts.json': fonts.map((f) => ({ ...f, ...extra[f.id] })),
       'font-shards.json': [...shards.keys()],
       'font-seqs.json': { '1F469-200D-1F680': '2' },
       ...Object.fromEntries([...shards].map(([k, v]) => [`fonts/${k.toString(16)}.json`, v])),
@@ -45,6 +45,12 @@ test('publicFontsFor', async () => {
   expect(await list([0x1f469, 0x200d, 0x1f680])).toEqual(['Both:single']);
   expect(await list([0x1f469, 0x2764])).toEqual(['Both:pieces']);
   expect(await list([0x1f469, 0xfe00])).toEqual(['Woman:unchecked', 'Both:unchecked']);
+  serve([], { 0: { noVariants: true } });
+  vi.resetModules();
+  const fresh = await import('../../src/font-index.ts');
+  expect((await fresh.publicFontsFor([0x2764, 0xfe00])).map((m) => m.support)).toEqual(['base', 'unchecked']);
+  expect((await fresh.publicFontsFor([0x2764, 0x180b])).map((m) => m.support)).toEqual(['unchecked', 'unchecked']);
+  serve();
   expect(await list([0x1f469, 0x200c])).toEqual(['Woman:single', 'Both:single']);
   expect(await list([0x1f469, 0xe0067, 0xe007f])).toEqual(['Woman:pieces', 'Both:pieces']);
   expect(await list([0x200d])).toEqual([]);

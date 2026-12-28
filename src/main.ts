@@ -4,7 +4,7 @@ import { localFontsSupported, scanLocalFonts, type LocalFontSet } from './local-
 import { formatCp, parseInput } from './parse-input.ts';
 import { search } from './search-client.ts';
 import type { SearchHit, Seq } from './types.ts';
-import type { Subject } from './ui/counts.ts';
+import type { Subject } from './ui/support.ts';
 import { renderDetails } from './ui/details.ts';
 import { failure, h } from './ui/dom.ts';
 import { renderLocal, renderNoFonts, renderPublic, renderPublicLoading, type LocalView } from './ui/fonts.ts';

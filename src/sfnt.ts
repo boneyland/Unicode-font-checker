@@ -3,6 +3,9 @@ export interface Face {
   index: number;
   color: boolean;
   has(cp: number): boolean;
+  /** Whether the font lists shapes chosen by variant selectors (cmap format 14). */
+  hasVariantTable: boolean;
+  hasVariant(cp: number, selector: number): boolean;
   /** A small font with only what shaping text needs. Pictures and outlines can take 100 MB or more. */
   shapingFont(blob: Blob): Promise<ArrayBuffer>;
 }
@@ -142,6 +145,43 @@ function charactersOf(cmap: DataView): Range[] {
   return ranges;
 }
 
+/** The variant table (cmap format 14), copied so that the rest of the character map can be freed. */
+function variantTable(cmap: DataView): DataView | null {
+  for (let i = 0; i < cmap.getUint16(2); i++) {
+    const r = 4 + i * 8;
+    const at = cmap.getUint32(r + 4);
+    if (cmap.getUint16(r) !== 0 || cmap.getUint16(r + 2) !== 5) continue;
+    if (at + 10 > cmap.byteLength || cmap.getUint16(at) !== 14) continue;
+    const start = cmap.byteOffset + at;
+    return new DataView(cmap.buffer.slice(start, start + cmap.getUint32(at + 2)));
+  }
+  return null;
+}
+
+function listsVariant(table: DataView, cp: number, selector: number): boolean {
+  const u24 = (o: number) => (table.getUint16(o) << 8) | table.getUint8(o + 2);
+  /** Whether a list of fixed-size entries has the character. */
+  const lists = (at: number, size: number, extra: (o: number) => number) => {
+    if (!at) return false;
+    for (let i = 0; i < table.getUint32(at); i++) {
+      const o = at + 4 + i * size;
+      if (cp >= u24(o) && cp <= u24(o) + extra(o)) return true;
+    }
+    return false;
+  };
+  try {
+    for (let i = 0; i < table.getUint32(6); i++) {
+      const r = 10 + i * 11;
+      if (u24(r) !== selector) continue;
+      // First the characters whose usual glyph is this variant, in ranges, then those with a glyph of its own.
+      return lists(table.getUint32(r + 3), 4, (o) => table.getUint8(o + 3)) || lists(table.getUint32(r + 7), 5, () => 0);
+    }
+  } catch {
+    // The table is damaged.
+  }
+  return false;
+}
+
 const prefix = (name: string) => name.split('-', 1)[0];
 
 export async function openFace(blob: Blob, postscriptName?: string): Promise<Face> {
@@ -167,10 +207,14 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
     tables = await readTables(blob, 0);
   }
 
-  const ranges = charactersOf(await readTable(blob, tables, 'cmap')).sort((a, b) => a[0] - b[0]);
+  const cmap = await readTable(blob, tables, 'cmap');
+  const variants = variantTable(cmap);
+  const ranges = charactersOf(cmap).sort((a, b) => a[0] - b[0]);
   return {
     index,
     color: COLOR_TABLES.some((t) => tables.has(t)),
+    hasVariantTable: variants !== null,
+    hasVariant: (cp, selector) => variants !== null && listsVariant(variants, cp, selector),
     shapingFont: (source) => shapingFont(source, tables),
     has(cp) {
       let lo = 0;

@@ -48,10 +48,15 @@ export interface PublicFont {
   /** Self-hosted fonts: path with {shard}, one file per 1,024 code points. */
   file?: string;
   slices?: number[];
+  /** Set if the build found that the font has no table of variants. */
+  noVariants?: boolean;
 }
 
-/** 'single': draws the sequence as one image. 'pieces': has its parts but doesn't. 'unchecked': has its parts, and that is all we know. */
-export type Support = 'single' | 'pieces' | 'unchecked';
+/**
+ * 'single': draws the sequence as one image, or has the variant. 'pieces': has the parts of the sequence but doesn't
+ * combine them. 'base': has the character but not the variant. 'unchecked': has the parts, and that is all we know.
+ */
+export type Support = 'single' | 'pieces' | 'base' | 'unchecked';
 
 export interface PublicMatch {
   font: PublicFont;
