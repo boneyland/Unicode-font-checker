@@ -37,8 +37,13 @@ jobs:
       - run: npm run test:data
       - run: npm run build
       - uses: actions/configure-pages@v6
+      # Re-runs keep the artifacts of earlier attempts, and deploy-pages fails if two
+      # have the same name.
       - uses: actions/upload-pages-artifact@v5
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
