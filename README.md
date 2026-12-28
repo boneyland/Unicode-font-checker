@@ -43,10 +43,16 @@ To move to a new Unicode version, change the URLs in `scripts/sources.ts`, delet
 
 ## Deploy
 
-Pushing to `main` builds, tests and deploys to GitHub Pages. In the repository settings, set Pages to deploy from GitHub Actions.
+Pushing to `main` builds, tests and deploys to GitHub Pages. This needs a one-time setting: under Settings → Pages → Build and deployment, set Source to "GitHub Actions". If the first deploy ran before that and failed, run it again from the Actions tab.
 
 The font index refreshes monthly. GitHub pauses scheduled workflows in public repositories after 60 days without activity; the site stays up, and you can turn the workflow back on from the Actions tab.
 
-Status, known issues and the reasons behind decisions are in [docs/project-notes.md](docs/project-notes.md).
+## License
 
-Licenses for the bundled data and fonts are in [THIRD_PARTY.md](THIRD_PARTY.md).
+Copyright © 2026 boneyland
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. See [LICENSE](LICENSE) for the full text.
+
+SPDX-License-Identifier: `GPL-3.0-or-later`
+
+The bundled data, fonts and libraries have their own licenses, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

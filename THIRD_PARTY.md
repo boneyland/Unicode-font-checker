@@ -8,7 +8,7 @@
 | DejaVu Sans | Bitstream Vera License and others | [DejaVu-LICENSE.txt](public/fonts/DejaVu-LICENSE.txt) |
 | Atkinson Hyperlegible Next and Mono | SIL Open Font License 1.1 | [AtkinsonHyperlegible-LICENSE.txt](public/fonts/AtkinsonHyperlegible-LICENSE.txt) |
 | Adobe Blank 2 | SIL Open Font License 1.1 | [AdobeBlank2-LICENSE.txt](public/fonts/AdobeBlank2-LICENSE.txt) |
-| HarfBuzz and harfbuzzjs | MIT | https://github.com/harfbuzz/harfbuzzjs/blob/main/LICENSE |
+| HarfBuzz and harfbuzzjs | Old MIT and MIT | [HarfBuzz-LICENSE.txt](public/HarfBuzz-LICENSE.txt) |
 
 Unicode data: Copyright © 1991-2026 Unicode, Inc. Unicode and the Unicode Logo are registered trademarks of Unicode, Inc.
 
