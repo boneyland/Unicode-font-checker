@@ -5,7 +5,9 @@ const MAX_ITEMS = 200;
 const MAX_QUERY_LENGTH = 100;
 
 // \U with a capital and eight digits is Python's. Any other escape may be in either case.
-const ESCAPE = /[Uu]\+([\da-fA-F]{1,8})|0[xX]([\da-fA-F]{1,8})|\\[uU]\{([\da-fA-F]{1,8})\}|\\U([\da-fA-F]{8})|\\[uU]([\da-fA-F]{4})|&#[xX]([\da-fA-F]{1,8});|&#(\d{1,10});/y;
+// U+ and 0x followed by more than eight digits is something else, such as a hash.
+const ESCAPE = /(?:[Uu]\+|0[xX])([\da-fA-F]{1,8})(?![\da-fA-F])|\\[uU]\{([\da-fA-F]{1,8})\}|\\U([\da-fA-F]{8})|\\[uU]([\da-fA-F]{4})|&#[xX]([\da-fA-F]{1,8});|&#(\d{1,10});/g;
+const TOUCHES_WORD = /^[A-Za-z\d][Uu0]/;
 const BARE_HEX = /^[0-9a-f]{4,6}$/i;
 
 export function formatCp(cp: number): string {
@@ -34,23 +36,36 @@ export function splitGraphemes(text: string, limit: number): { seqs: Seq[]; trun
   return { seqs, truncated: head.length < text.length };
 }
 
-/** Reads text made only of escapes such as U+0041 or \u0041. Null if anything else is present. */
+function trimSpaces(text: string): string {
+  // Loops rather than a regular expression, which is very slow on long runs of whitespace inside the text.
+  const isSpace = (i: number) => ' \t\r\n'.includes(text[i]!);
+  let start = 0;
+  let end = text.length;
+  while (start < end && isSpace(start)) start++;
+  while (end > start && isSpace(end - 1)) end--;
+  return text.slice(start, end);
+}
+
+/**
+ * Reads the escapes in text, such as U+0041 or \u0041, and keeps the characters around them. Null if there are none.
+ * Spaces that touch an escape only show where it ends, so they are dropped.
+ */
 function readEscapes(text: string): number[] | null {
-  const cps: number[] = [];
-  let pos = 0;
-  while (pos < text.length) {
-    if (/\s/.test(text[pos]!)) {
-      pos++;
-      continue;
-    }
-    ESCAPE.lastIndex = pos;
-    const m = ESCAPE.exec(text);
-    if (!m) return null;
-    const hex = m.slice(1, 7).find((digits) => digits !== undefined);
-    cps.push(hex === undefined ? parseInt(m[7]!, 10) : parseInt(hex, 16));
-    pos = ESCAPE.lastIndex;
+  const parts: { cp: number; before: string }[] = [];
+  let end = 0;
+  for (const m of text.matchAll(ESCAPE)) {
+    // The end of a word can look like an escape, as in "menu+add" and "100x20".
+    if (m.index > end && TOUCHES_WORD.test(text.slice(m.index - 1, m.index + 1))) continue;
+    const hex = m.slice(1, 6).find((digits) => digits !== undefined);
+    parts.push({ cp: hex === undefined ? parseInt(m[6]!, 10) : parseInt(hex, 16), before: text.slice(end, m.index) });
+    end = m.index + m[0].length;
   }
-  return cps.length ? cps : null;
+  if (!parts.length) return null;
+  const after = text.slice(end);
+  // Among escapes alone, any kind of space is a separator. Among other text, it may be a character to look up.
+  const alone = !/\S/.test(after) && parts.every(({ before }) => !/\S/.test(before));
+  if (alone) return parts.map(({ cp }) => cp);
+  return [...parts.flatMap(({ cp, before }) => [...stringToSeq(trimSpaces(before)), cp]), ...stringToSeq(trimSpaces(after))];
 }
 
 function codepoints(cps: number[]): ParseResult {
@@ -62,14 +77,7 @@ function codepoints(cps: number[]): ParseResult {
 }
 
 function trimInput(text: string): string {
-  // Loops rather than a regular expression, which is very slow on long runs of whitespace inside the text.
-  const isSpace = (i: number) => ' \t\r\n'.includes(text[i]!);
-  let start = 0;
-  let end = text.length;
-  while (start < end && isSpace(start)) start++;
-  while (end > start && isSpace(end - 1)) end--;
-  if (start < end) return text.slice(start, end);
-  return text.replace(/[\r\n]/g, '') || text;
+  return trimSpaces(text) || text.replace(/[\r\n]/g, '') || text;
 }
 
 export function parseInput(raw: string): ParseResult {

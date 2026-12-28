@@ -9,6 +9,7 @@ const EXAMPLES: { hash: string; label: string }[] = [
   { hash: '#1F469-1F3FD-200D-1F680', label: '👩🏽‍🚀' },
   { hash: '#4E2D', label: '中' },
   { hash: '#200B', label: 'U+200B' },
+  { hash: '#q=a%20U%2B00AD%20a', label: 'a U+00AD a' },
   { hash: '#q=snowman', label: 'snowman' },
 ];
 

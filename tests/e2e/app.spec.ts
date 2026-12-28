@@ -60,6 +60,17 @@ test('several characters', async ({ page }) => {
   await expect(page.locator('#row a').nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('#details')).toContainText('zhōng');
 });
+test('a code point among other characters', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('link', { name: 'a U+00AD a' }).click();
+  await expect(page.getByRole('textbox').first()).toHaveValue('a U+00AD a');
+  await expect(page.locator('#row a')).toHaveCount(3);
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER A');
+  await page.locator('#row a').nth(1).click();
+  await expect(heading(page)).toHaveText('SOFT HYPHEN');
+  await expect(page.getByRole('textbox').first()).toHaveValue('a U+00AD a');
+  await expect(page.locator('#row a')).toHaveCount(3);
+});
 test('a repeated character can be chosen where it was clicked', async ({ page }) => {
   await open(page, 'éaé中é');
   const current = page.locator('#row a[aria-current]');
