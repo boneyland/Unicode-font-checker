@@ -39,6 +39,51 @@ describe('code point input', () => {
   });
 });
 
+describe('code points among other text', () => {
+  const text = (input: string) => {
+    const r = parseInput(input);
+    return r.kind === 'codepoints' ? r.seqs.map(seqToString) : r.kind;
+  };
+  test.each([
+    ['a U+00AD a', ['a', '\u00ad', 'a']],
+    ['a 0xAD a', ['a', '\u00ad', 'a']],
+    ['a \\u00ADa', ['a', '\u00ad', 'a']],
+    ['a\\u{AD}a', ['a', '\u00ad', 'a']],
+    ['a\\U000000ADa', ['a', '\u00ad', 'a']],
+    ['a&#173;a', ['a', '\u00ad', 'a']],
+    ['a&#xAD;a', ['a', '\u00ad', 'a']],
+    ['中U+00AD中', ['中', '\u00ad', '中']],
+    ['a U+00ADU+200B b', ['a', '\u00ad', '\u200b', 'b']],
+    ['U+00AD 00AD', ['\u00ad', '0', '0', 'A', 'D']],
+    ['e U+0301', ['e\u0301']],
+    ['x \\uD83D\\uDE00', ['x', '😀']],
+  ])('%s', (input, want) => expect(text(input)).toEqual(want));
+
+  test('only spaces that touch a code point are dropped', () => {
+    expect(text('a b  U+00AD  c d')).toEqual(['a', ' ', 'b', '\u00ad', 'c', ' ', 'd']);
+    expect(text('a U+0020 b')).toEqual(['a', ' ', 'b']);
+  });
+  test('other kinds of space are characters in their own right', () => {
+    expect(text('a U+00AD\u00a0U+00AD\u3000b')).toEqual(['a', '\u00ad', '\u00a0', '\u00ad', '\u3000', 'b']);
+  });
+  test('it does not search', () => expect(parseInput('soft U+00AD hyphen')).not.toHaveProperty('query'));
+  test('out of range', () => {
+    expect(parseInput('a U+110000')).toEqual({
+      kind: 'error',
+      message: 'U+110000 is out of range. The highest code point is U+10FFFF.',
+    });
+  });
+  test.each(['menu+add', '100x20', 'a 00AD a', 'a U+ b', 'C:\\Users', '0xdeadbeefcafe', 'U+123456789'])('%s stays literal', (input) => {
+    expect(parseInput(input)).toMatchObject({ kind: 'literal', seqs: Array.from(input, (c) => [c.codePointAt(0)]) });
+  });
+  test('large text is handled quickly', () => {
+    const start = performance.now();
+    expect(parseInput('a U+00AD '.repeat(100_000))).toMatchObject({ kind: 'codepoints', truncated: true });
+    parseInput(`a${' '.repeat(100_000)}b U+00AD${' '.repeat(100_000)}c`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});
+
 describe('literal input', () => {
   test('digits stay literal, with a suggestion', () => {
     expect(parseInput('1234')).toMatchObject({ kind: 'literal', suggestion: [0x1234] });
