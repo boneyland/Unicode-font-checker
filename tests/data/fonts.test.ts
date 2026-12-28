@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { publicFontsFor } from '../../src/font-index.ts';
 import { stringToSeq } from '../../src/parse-input.ts';
@@ -58,6 +58,20 @@ test('☃', async () => {
   expect(m.has('GNU Unifont')).toBe(true);
   expect(m.has('DejaVu Sans')).toBe(true);
 });
+test('rare Chinese characters', async () => {
+  const [extB, extJ] = [await matches('\u{26116}'), await matches('\u{323B0}')];
+  expect([...extB.keys()]).toEqual(['Jigmo2', 'Plangothic P1']);
+  expect([...extJ.keys()]).toEqual(expect.arrayContaining(['Jigmo3', 'Plangothic P2']));
+});
+test('Plangothic slices do not carry its reserved name', async () => {
+  const slice = new Uint8Array(await readFile(new URL('font-files/plangothic-p1/98.woff2', DATA)));
+  const { default: subsetFont } = await import('subset-font');
+  const sfnt = await subsetFont(Buffer.from(slice), '\u{26116}', { targetFormat: 'sfnt' });
+  const has = (text: string) => sfnt.includes(text) || sfnt.includes(Buffer.from(text, 'utf16le').swap16());
+  expect(has('Font Checker Preview')).toBe(true);
+  expect(has('Plangothic')).toBe(false);
+  expect(has('遍黑')).toBe(false);
+});
 test('unassigned code points have no fonts', async () => {
   expect(await publicFontsFor([0x50000])).toEqual([]);
 });
@@ -69,6 +83,6 @@ test('no index file is over 500 KB', async () => {
 test('every slice of a self-hosted font exists', async () => {
   const fonts = (await (await fetch('./data/fonts.json')).json()) as PublicFont[];
   const self = fonts.filter((f) => f.source === 'self');
-  expect(self.map((f) => f.family)).toEqual(['GNU Unifont', 'GNU Unifont Upper', 'DejaVu Sans']);
+  expect(self.map((f) => f.family)).toEqual(['GNU Unifont', 'GNU Unifont Upper', 'DejaVu Sans', 'Jigmo2', 'Jigmo3', 'Plangothic P1', 'Plangothic P2']);
   for (const f of self) for (const s of f.slices!) await stat(new URL(f.file!.replace('{shard}', s.toString(16)), DATA));
 });

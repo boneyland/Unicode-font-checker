@@ -3,7 +3,8 @@
  *   node scripts/build-fonts.ts            refresh data/font-coverage.json from Google Fonts, then build
  *   node scripts/build-fonts.ts --offline  build from the committed data/font-coverage.json
  */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import subsetFont from 'subset-font';
 import { isSequence, parseCoverage, requiredParts, seqKey, variantOf } from '../src/font-index.ts';
 import { seqToString } from '../src/parse-input.ts';
@@ -11,7 +12,8 @@ import { openFace } from '../src/sfnt.ts';
 import { openShaper, openVariantShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
 import { buildShards, sliceMembers, toRanges, variantFor } from './font-shards.ts';
-import { source, type SourceName } from './sources.ts';
+import { renameFont } from './rename-font.ts';
+import { CACHE, source, type SourceName } from './sources.ts';
 
 const OUT = new URL('../public/data/', import.meta.url);
 const COVERAGE = new URL('../data/font-coverage.json', import.meta.url);
@@ -150,7 +152,7 @@ async function refresh(): Promise<Coverage> {
   return { families, sequences };
 }
 
-const SELF: { source: SourceName; path: string; slug: string; font: Omit<PublicFont, 'id' | 'source'> }[] = [
+const SELF: { source: SourceName; path: string; slug: string; rename?: string; font: Omit<PublicFont, 'id' | 'source'> }[] = [
   {
     source: 'unifont', path: '', slug: 'unifont',
     font: { family: 'GNU Unifont', category: 'Bitmap', color: false, license: LICENSES.ofl!, url: 'https://unifoundry.com/unifont/' },
@@ -163,6 +165,18 @@ const SELF: { source: SourceName; path: string; slug: string; font: Omit<PublicF
     source: 'dejavu', path: '/DejaVuSans.ttf', slug: 'dejavu-sans',
     font: { family: 'DejaVu Sans', category: 'Sans Serif', color: false, license: 'Bitstream Vera License', url: 'https://dejavu-fonts.github.io/' },
   },
+  ...['Jigmo2', 'Jigmo3'].map((family) => ({
+    source: 'jigmo' as const, path: `/${family}.ttf`, slug: family.toLowerCase(),
+    font: { family, category: 'Serif', color: false, license: 'CC0 1.0', url: 'https://kamichikoichi.github.io/jigmo/' },
+  })),
+  // Its license reserves the name "Plangothic", which changed copies such as these slices must not carry.
+  ...(['p1', 'p2'] as const).map((part) => ({
+    source: `plangothic-${part}` as const, path: '', slug: `plangothic-${part}`, rename: 'Font Checker Preview',
+    font: {
+      family: `Plangothic ${part.toUpperCase()}`, category: 'Sans Serif', color: false, license: LICENSES.ofl!,
+      url: 'https://github.com/Fitzgerald-Porthmouth-Koenigsegg/Plangothic_Project',
+    },
+  })),
 ];
 
 interface SelfHosted {
@@ -181,14 +195,33 @@ async function hasVariants(data: ArrayBuffer, has: (cp: number) => boolean): Pro
   return variants.some(({ base, selector }) => has(base) && changes(base, selector));
 }
 
+const SLICES = `${CACHE}slices/`;
+const digest = (...parts: (string | Buffer)[]) => parts.reduce((h, p) => h.update(p), createHash('sha256')).digest('hex');
+const lockfile = await readFile(new URL('../package-lock.json', import.meta.url));
+
+/** Cutting a large font takes minutes, so slices are kept until the font, its contents or the tools change. */
+async function writeSlice(data: Buffer, fontKey: string, members: number[], out: URL) {
+  const cached = `${SLICES}${digest(fontKey, members.join())}.woff2`;
+  try {
+    await copyFile(cached, out);
+  } catch {
+    const file = await subsetFont(data, seqToString(members), { targetFormat: 'woff2' });
+    await writeFile(`${cached}.part`, file);
+    await rename(`${cached}.part`, cached);
+    await writeFile(out, file);
+  }
+}
+
 async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted> {
-  const data = await readFile((await source(self.source)) + self.path);
+  const original = await readFile((await source(self.source)) + self.path);
+  const data = self.rename ? renameFont(original, self.rename, self.font.license) : original;
   const cps = await readCharacterMap(data);
   const slices = sliceMembers(cps);
   await mkdir(new URL(`font-files/${self.slug}/`, OUT), { recursive: true });
+  await mkdir(SLICES, { recursive: true });
+  const fontKey = digest(lockfile, data);
   for (const [shard, members] of slices) {
-    const file = await subsetFont(data, seqToString(members), { targetFormat: 'woff2' });
-    await writeFile(new URL(`font-files/${self.slug}/${shard.toString(16)}.woff2`, OUT), file);
+    await writeSlice(data, fontKey, members, new URL(`font-files/${self.slug}/${shard.toString(16)}.woff2`, OUT));
   }
   const file = `font-files/${self.slug}/{shard}.woff2`;
   const all = new Set(cps);

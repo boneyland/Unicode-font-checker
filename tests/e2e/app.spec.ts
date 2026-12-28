@@ -278,7 +278,8 @@ async function draws(preview: Locator) {
   await preview.evaluate((el) => (el.textContent = ''));
   return !before.equals(await preview.screenshot());
 }
-for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', 'dejavu'], ['a\u20d7', 'dejavu'], ['a\u20d7', 'gnu unifont'], ['1️⃣', 'gnu unifont']] as const) {
+for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', 'dejavu'], ['a\u20d7', 'dejavu'], ['a\u20d7', 'gnu unifont'], ['1️⃣', 'gnu unifont'],
+  ['\u{26116}', 'jigmo2'], ['\u{26116}', 'plangothic p1'], ['\u{323B0}', 'jigmo3'], ['\u{323B0}', 'plangothic p2']] as const) {
   test(`${text} is drawn in ${family}`, async ({ page }) => {
     await open(page, text);
     await downloads(page).getByLabel('Font name').fill(family);

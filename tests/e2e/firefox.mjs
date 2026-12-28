@@ -97,6 +97,7 @@ try {
     ['👩🏽‍🚀', 'Noto Emoji', 'mono'], ['👍🏿', 'Noto Emoji', 'mono'], ['👩🏻', 'Noto Emoji', 'mono'], ['👋🏽', 'Noto Emoji', 'mono'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
     ['1️⃣', 'Noto Emoji', 'mono'], ['👩🏽‍🚀', 'GNU Unifont Upper', 'mono'], ['❤️', 'DejaVu Sans', 'mono'], ['👩🏽‍🚀', 'Noto Color Emoji', 'color'],
     ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'], ['\u1680', 'GNU Unifont', 'mono'],
+    ['\u{26116}', 'Jigmo2', 'mono'], ['\u{26116}', 'Plangothic P1', 'mono'], ['\u{323B0}', 'Jigmo3', 'mono'], ['\u{323B0}', 'Plangothic P2', 'mono'],
   ]) {
     await type(emoji);
     await until(`document.querySelector('#font-name') ? 'listed' : ''`, 'listed');

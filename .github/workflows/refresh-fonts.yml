@@ -22,7 +22,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: .cache
-          key: sources-${{ hashFiles('scripts/sources.ts') }}
+          key: sources-${{ hashFiles('scripts/sources.ts', 'scripts/font-shards.ts', 'package-lock.json') }}
+          restore-keys: sources-
       - run: npm ci
       - run: node scripts/build-chars.ts
       - run: node scripts/build-search.ts

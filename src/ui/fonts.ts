@@ -101,7 +101,7 @@ export function renderPublicLoading(container: HTMLElement) {
 export function renderPublic(container: HTMLElement, s: Subject, matches: PublicMatch[]) {
   const title = h('h2', { id: 'public-title' }, 'Available to download');
   if (!matches.length) {
-    container.replaceChildren(title, h('p', {}, 'No font in this index has it. The index covers Google Fonts, GNU Unifont and DejaVu Sans.'));
+    container.replaceChildren(title, h('p', {}, 'No font in this index has it. The index covers Google Fonts, GNU Unifont, DejaVu Sans, Jigmo and Plangothic.'));
     return;
   }
   const RANK: Record<Support, number> = { single: 0, unchecked: 1, pieces: 1, base: 2 };

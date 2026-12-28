@@ -7,10 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const CACHE = fileURLToPath(new URL('../.cache/', import.meta.url));
+export const CACHE = fileURLToPath(new URL('../.cache/', import.meta.url));
 export const UNICODE_VERSION = '18.0.0';
 const UNICODE = `https://www.unicode.org/Public/${UNICODE_VERSION}`;
 const UNIFONT = 'https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds';
+const PLANGOTHIC = 'https://github.com/Fitzgerald-Porthmouth-Koenigsegg/Plangothic_Project/releases/download/V2.9.5795';
 
 /** Pinned downloads. `extract` lists what to unpack from an archive; the result is then a directory. */
 const SOURCES = {
@@ -23,6 +24,9 @@ const SOURCES = {
     url: 'https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip',
     file: 'dejavu-fonts-ttf-2.37.zip', extract: ['*/DejaVuSans.ttf', '*/LICENSE'], flat: true,
   },
+  jigmo: { url: 'https://kamichikoichi.github.io/jigmo/Jigmo-20250912.zip', file: 'Jigmo-20250912.zip', extract: ['Jigmo2.ttf', 'Jigmo3.ttf'] },
+  'plangothic-p1': { url: `${PLANGOTHIC}/PlangothicP1-Regular.ttf`, file: 'PlangothicP1-2.9.5795.ttf', extract: undefined },
+  'plangothic-p2': { url: `${PLANGOTHIC}/PlangothicP2-Regular.ttf`, file: 'PlangothicP2-2.9.5795.ttf', extract: undefined },
 } as const;
 export type SourceName = keyof typeof SOURCES;
 
