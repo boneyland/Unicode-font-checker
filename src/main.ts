@@ -180,12 +180,16 @@ function onHashChange() {
   if (state && 'error' in state) renderMessage(el('message'), { error: state.error });
 }
 
-input.addEventListener('input', () => {
+input.addEventListener('input', (e) => {
   const state = lookUp(input.value);
   const url = state ? writeHash(state) : location.pathname + location.search;
-  if (typing) history.replaceState(null, '', url);
-  else history.pushState(null, '', url);
-  typing = true;
+  const pasted = ['insertFromPaste', 'insertFromDrop'].includes((e as InputEvent).inputType);
+  if (new URL(url, location.href).href !== location.href) {
+    if (typing && !pasted) history.replaceState(null, '', url);
+    else history.pushState(null, '', url);
+    typing = true;
+  }
+  if (pasted) typing = false;
 });
 
 input.addEventListener('keydown', async (e) => {
