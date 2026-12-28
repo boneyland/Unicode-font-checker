@@ -85,10 +85,20 @@ export function asText(seq: Seq): Seq {
 }
 
 let canvas: CanvasRenderingContext2D | null | undefined;
+const getCanvas = () =>
+  (canvas ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true }));
+
+/** Whether a sequence takes no more room than its first character, as when a sign goes around a number. */
+export function fitsInFirst(family: string, seq: Seq): boolean {
+  const canvas = getCanvas();
+  if (!canvas) return false;
+  canvas.font = `100px ${family}`;
+  return canvas.measureText(seqToString(seq)).width < canvas.measureText(seqToString(seq.slice(0, 1))).width + 1;
+}
 
 /** Draws text small and counts its solid pixels that pass a test. */
 function countPixels(family: string, seq: Seq, ink: string, test: (r: number, g: number, b: number) => boolean): number {
-  canvas ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true });
+  const canvas = getCanvas();
   if (!canvas) return 0;
   canvas.clearRect(0, 0, 64, 64);
   canvas.font = `32px ${family}`;

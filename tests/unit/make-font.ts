@@ -60,3 +60,15 @@ export const shapedVariantFont = () => faceWith(
     ['maxp', [...u32(0x00005000), ...u16(5)]],
   ],
 );
+
+/** A copy of a font file that has only these characters, drawn with the given characters' glyphs. */
+export function remapped(file: Uint8Array, glyphOf: (cp: number) => number, looks: Record<number, number>): Buffer {
+  const groups = Object.entries(looks).map(([cp, like]) => [Number(cp), glyphOf(like)] as const).sort(([a], [b]) => a - b)
+    .flatMap(([cp, glyph]) => u32(cp, cp, glyph));
+  const cmap = cmapOf([[3, 10, [...u16(12, 0), ...u32(16 + groups.length, 0, groups.length / 12), ...groups]]]);
+  const out = Buffer.concat([file, Buffer.alloc(-file.length & 3), Buffer.from(cmap)]);
+  const entry = out.indexOf('cmap', 12, 'latin1');
+  out.writeUInt32BE(out.length - cmap.length, entry + 8);
+  out.writeUInt32BE(cmap.length, entry + 12);
+  return out;
+}

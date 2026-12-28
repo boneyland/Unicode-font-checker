@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import * as hb from 'harfbuzzjs';
+import { remapped } from '../unit/make-font.ts';
 
 const DEJAVU = readFileSync('.cache/dejavu/DejaVuSans.ttf');
 const FONT = readFileSync('public/fonts/AtkinsonHyperlegibleNext.woff2');
@@ -261,6 +263,47 @@ test('a character newer than the browser asks for the fonts that have it by name
   await expect(page.locator('#details .stage .glyph')).toHaveCSS('font-family', /^Hyperlegible, .*sans-serif, "Plangothic P2", Unifont$/);
   await open(page, 'é');
   await expect(page.locator('#details .stage .glyph')).toHaveCSS('font-family', /sans-serif$/);
+});
+test.describe('a sign that goes around a number', () => {
+  const dejavu = new hb.Font(new hb.Face(new hb.Blob(new Uint8Array(DEJAVU).buffer)));
+  const glyphOf = (cp: number) => {
+    const buffer = new hb.Buffer();
+    buffer.addText(String.fromCodePoint(cp));
+    buffer.guessSegmentProperties();
+    hb.shape(dejavu, buffer);
+    return buffer.getGlyphInfosAndPositions()[0]!.codepoint;
+  };
+  // U+0301 takes no width, like a digit placed inside the sign.
+  const files = { beside: remapped(DEJAVU, glyphOf, { 0x6dd: 0x4f, 0x661: 0x31 }), inside: remapped(DEJAVU, glyphOf, { 0x6dd: 0x4f, 0x661: 0x301 }) };
+
+  /** Stands in for the browser's own choice of font, and for an installed font that is in the index. */
+  async function show(page: Page, own: keyof typeof files, installed: keyof typeof files) {
+    await page.route('**/stand-in-*.ttf', (r) => r.fulfill({ contentType: 'font/ttf', body: files[r.request().url().includes('beside') ? 'beside' : 'inside'] }));
+    await page.goto('./');
+    await page.addStyleTag({ content: `
+      @font-face { font-family: Own; src: url(./stand-in-${own}.ttf); }
+      @font-face { font-family: Alkalami; src: url(./stand-in-${installed}.ttf); }
+      :root { --ui: Own; }` });
+    await page.evaluate(() => Promise.all(['Own', 'Alkalami'].map((f) => document.fonts.load(`16px ${f}`, '\u06dd\u0661'))));
+    await page.getByRole('textbox').first().fill('U+06DD U+0661');
+    await expect(downloads(page).getByRole('listitem').first()).toBeVisible();
+  }
+  const stage = (page: Page) => page.locator('#details .stage .glyph');
+
+  test('is drawn with a font that puts the number inside', async ({ page }) => {
+    await show(page, 'beside', 'inside');
+    await expect(stage(page)).toHaveCSS('font-family', 'Alkalami, Own');
+  });
+  test("keeps the browser's font if that puts the number inside", async ({ page }) => {
+    await show(page, 'inside', 'inside');
+    await page.waitForTimeout(500);
+    await expect(stage(page)).toHaveCSS('font-family', 'Own');
+  });
+  test('skips a font that puts the number beside it', async ({ page }) => {
+    await show(page, 'beside', 'beside');
+    await page.waitForTimeout(500);
+    await expect(stage(page)).not.toHaveCSS('font-family', /Alkalami/);
+  });
 });
 test('a search result newer than the browser is drawn, not boxed', async ({ page }) => {
   await page.route('**/search.txt', async (r) => {
