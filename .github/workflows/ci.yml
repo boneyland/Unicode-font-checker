@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@v6
+        with:
+          path: .cache
+          key: sources-${{ hashFiles('scripts/sources.ts', 'scripts/font-shards.ts', 'package-lock.json') }}
+          restore-keys: sources-
+      - run: npm ci
+      - run: npm run data
+      - run: npm test
+      - run: npm run test:data
+      - id: build
+        run: npm run build
+      # Chrome and Firefox come with the runner, but a color emoji font may not.
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-color-emoji
+      - run: npm run test:e2e
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+      - run: npm run test:firefox
+        # Still says whether Firefox works when only a Chrome test failed.
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
