@@ -11,6 +11,7 @@
 | Atkinson Hyperlegible Next and Mono | SIL Open Font License 1.1 | [AtkinsonHyperlegible-LICENSE.txt](public/fonts/AtkinsonHyperlegible-LICENSE.txt) |
 | Adobe Blank 2 | SIL Open Font License 1.1 | [AdobeBlank2-LICENSE.txt](public/fonts/AdobeBlank2-LICENSE.txt) |
 | HarfBuzz and harfbuzzjs | Old MIT and MIT | [HarfBuzz-LICENSE.txt](public/HarfBuzz-LICENSE.txt) |
+| GitHub icon, from Octicons | MIT | https://github.com/primer/octicons/blob/main/LICENSE |
 
 Unicode data: Copyright © 1991-2026 Unicode, Inc. Unicode and the Unicode Logo are registered trademarks of Unicode, Inc.
 
