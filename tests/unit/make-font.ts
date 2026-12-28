@@ -16,8 +16,14 @@ function cmapOf(subtables: Subtable[]): number[] {
 
 type Table = [tag: string, bytes: number[]];
 
-export function faceWith(subtables: Subtable[], name = 'Test', offset = 0, extra: Table[] = []): number[] {
-  const nameTable = [...u16(0, 1, 18), ...u16(3, 1, 0x409, 6, name.length * 2, 0), ...ascii(name).flatMap((c) => u16(c))];
+export function faceWith(subtables: Subtable[], name = 'Test', offset = 0, extra: Table[] = [], moreNames: [id: number, text: string][] = []): number[] {
+  const names: [number, string][] = [[6, name], ...moreNames];
+  let textAt = 0;
+  const nameRecords = names.flatMap(([id, text]) => {
+    textAt += text.length * 2;
+    return u16(3, 1, 0x409, id, text.length * 2, textAt - text.length * 2);
+  });
+  const nameTable = [...u16(0, names.length, 6 + nameRecords.length), ...nameRecords, ...names.flatMap(([, text]) => ascii(text).flatMap((c) => u16(c)))];
   const tables: Table[] = [...extra, ['cmap', cmapOf(subtables)], ['name', nameTable]];
   let at = offset + 12 + tables.length * 16;
   const directory = tables.flatMap(([tag, bytes]) => {

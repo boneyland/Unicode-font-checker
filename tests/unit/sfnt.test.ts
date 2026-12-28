@@ -69,6 +69,19 @@ test('a collection is searched by PostScript name', async () => {
   await expect(openFace(ttc, 'Missing')).rejects.toThrow();
 });
 
+test('a weight of a variable collection is found by its own name', async () => {
+  // Noto Sans Mono CJK SC calls itself "…sc-Regular" and its weights "…cn-Medium" and "…cn-Bold".
+  const fvar = [
+    ...u16(1, 0, 16, 2, 1, 20, 1, 10), // one axis, one instance of 10 bytes
+    ...ascii('wght'), ...u32(0x640000, 0x1900000, 0x3840000), ...u16(0, 256),
+    ...u16(257, 0), ...u32(0x1f40000), ...u16(300),
+  ];
+  const first = faceWith([[3, 1, LETTERS]], 'Monojp-Regular', 20);
+  const second = faceWith([[3, 1, LETTERS]], 'Monosc-Regular', 20 + first.length, [['fvar', fvar]], [[300, 'Monocn-Medium']]);
+  const file = new Blob([new Uint8Array([...ascii('ttcf'), ...u32(0x00010000, 2, 20, 20 + first.length), ...first, ...second])]);
+  expect((await openFace(file, 'Monocn-Medium')).index).toBe(1);
+  await expect(openFace(file, 'Monokr-Bold')).rejects.toThrow('No face named');
+});
 test('a weight of a variable collection is found by the part of the name before the hyphen', async () => {
   const head = 12 + 8;
   const first = face(6, 'SansJP-Thin', head);

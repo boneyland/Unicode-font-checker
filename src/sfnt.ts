@@ -45,12 +45,27 @@ async function readTable(blob: Blob, tables: Tables, tag: string): Promise<DataV
   return read(blob, t.offset, t.length);
 }
 
-function postscriptNames(name: DataView): string[] {
+/** Name ids for the PostScript names of a variable font's ready-made styles, which can differ from the font's own. */
+async function styleNameIds(blob: Blob, tables: Tables): Promise<number[]> {
+  if (!tables.has('fvar')) return [];
+  try {
+    const fvar = await readTable(blob, tables, 'fvar');
+    const [axes, axisSize, styles, styleSize] = [fvar.getUint16(8), fvar.getUint16(10), fvar.getUint16(12), fvar.getUint16(14)];
+    const nameAt = 4 + axes * 4;
+    if (styleSize < nameAt + 2) return []; // The names are optional.
+    const start = fvar.getUint16(4) + axes * axisSize;
+    return Array.from({ length: styles }, (_, i) => fvar.getUint16(start + i * styleSize + nameAt));
+  } catch {
+    return []; // The table is damaged, but the font's own name still works.
+  }
+}
+
+function postscriptNames(name: DataView, ids: number[]): string[] {
   const strings = name.getUint16(4);
   const out: string[] = [];
   for (let i = 0; i < name.getUint16(2); i++) {
     const r = 6 + i * 12;
-    if (name.getUint16(r + 6) !== 6) continue;
+    if (!ids.includes(name.getUint16(r + 6))) continue;
     const wide = name.getUint16(r) !== 1;
     const start = strings + name.getUint16(r + 10);
     let text = '';
@@ -194,7 +209,8 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
     const faces: { tables: Tables; names: string[] }[] = [];
     for (let i = 0; i < count; i++) {
       const found = await readTables(blob, offsets.getUint32(i * 4));
-      faces.push({ tables: found, names: postscriptNames(await readTable(blob, found, 'name')) });
+      const ids = [6, ...(await styleNameIds(blob, found))];
+      faces.push({ tables: found, names: postscriptNames(await readTable(blob, found, 'name'), ids) });
     }
     if (postscriptName) {
       index = faces.findIndex((f) => f.names.includes(postscriptName));
