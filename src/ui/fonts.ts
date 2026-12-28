@@ -19,6 +19,17 @@ const observer = new IntersectionObserver((entries) => {
   }
 }, { rootMargin: '200px' });
 
+/** Shrinks text that is wider than its preview, such as U+FDFD, which is a whole phrase. */
+function fit(el: HTMLElement) {
+  const room = el.clientWidth * 0.92;
+  const width = el.firstElementChild!.getBoundingClientRect().width;
+  if (width <= room) return;
+  el.style.fontSize = `${(parseFloat(getComputedStyle(el).fontSize) * room) / width}px`;
+  // Firefox shows nothing for the widest glyphs, at any size, unless they are outlined. This outline is too thin to see.
+  // Its screenshots don't have the problem, so they can't be used to check this.
+  el.style.setProperty('-webkit-text-stroke', '0.01px currentcolor');
+}
+
 async function showPreview(el: HTMLElement) {
   const { target, seq, pieces, color } = targets.get(el)!;
   try {
@@ -30,6 +41,7 @@ async function showPreview(el: HTMLElement) {
     el.style.fontFamily = family;
     el.replaceChildren(...shown.map((piece) => h('span', {}, seqToString(piece))));
     el.classList.toggle('split', pieces.length > 1);
+    if (pieces.length === 1) fit(el);
     el.dataset.state = 'ready';
   } catch {
     el.textContent = 'preview unavailable';

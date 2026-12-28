@@ -224,6 +224,29 @@ test('copying', async ({ page }) => {
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C3 A9');
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
 });
+test('the code points and the character are copied by separate buttons', async ({ page }) => {
+  await open(page, 'U+FDFD');
+  const copied = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.getByRole('button', { name: 'Copy code point' }).click();
+  await expect.poll(copied).toBe('U+FDFD');
+  await page.getByRole('button', { name: 'Copy character' }).click();
+  await expect.poll(copied).toBe('\ufdfd');
+  await expect(page.getByRole('button', { name: 'Copy character' })).toHaveText('Copy character');
+});
+test('a glyph wider than its preview is shrunk to fit', async ({ page }) => {
+  await open(page, 'A');
+  // Stands in for a very wide glyph, such as U+FDFD.
+  await page.addStyleTag({ content: '.preview > span { letter-spacing: 6em; }' });
+  await downloads(page).getByLabel('Font name').fill('dejavu');
+  const preview = downloads(page).locator('.preview[data-state=ready]').first();
+  await expect(preview).toBeVisible();
+  const [box, text] = await preview.evaluate((el) => [el, el.firstElementChild!].map((e) => e.getBoundingClientRect().toJSON()));
+  expect(text.left).toBeGreaterThanOrEqual(box.left);
+  expect(text.right).toBeLessThanOrEqual(box.right);
+  expect(text.width).toBeGreaterThan(box.width * 0.8);
+  // Without an outline, Firefox leaves the widest glyphs blank.
+  await expect(preview).toHaveCSS('-webkit-text-stroke-width', '0.01px');
+});
 test('filtering fonts', async ({ page }) => {
   await open(page, 'A');
   await expect(downloads(page).getByRole('listitem')).toHaveCount(50);

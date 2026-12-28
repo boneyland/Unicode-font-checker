@@ -25,8 +25,8 @@ function charLinks(cps: number[]): HTMLElement {
   return h('span', { class: 'links' }, ...cps.map((cp) => seqLink([cp], {}, glyph([cp]), h('code', {}, formatCp(cp)))));
 }
 
-function copyButton(label: string, value: string): HTMLElement {
-  const button = h('button', { type: 'button', class: 'copy', 'aria-label': `Copy ${label}`, onclick: copy }, 'Copy');
+function copyButton(label: string, value: string, idle = 'Copy'): HTMLElement {
+  const button = h('button', { type: 'button', class: 'copy', 'aria-label': `Copy ${label}`, onclick: copy }, idle);
   const say = (text: string, name = text) => {
     button.textContent = text;
     button.setAttribute('aria-label', name);
@@ -38,7 +38,7 @@ function copyButton(label: string, value: string): HTMLElement {
     } catch {
       say('Copy failed');
     }
-    setTimeout(() => say('Copy', `Copy ${label}`), 1500);
+    setTimeout(() => say(idle, `Copy ${label}`), 1500);
   }
   return button;
 }
@@ -92,12 +92,15 @@ export function renderDetails(container: HTMLElement, seq: Seq, chars: CharInfo[
   const single = chars.length === 1 ? chars[0]! : null;
   const title = single ? displayName(single) : emoji?.name ?? `Sequence of ${chars.length} code points`;
   const note = single && (statusNote(single) ?? (isInvisible(seq) ? 'This character is invisible.' : null));
+  const codePoints = seq.map(formatCp).join(' ');
+  const whole = single ? 'character' : 'sequence';
   container.replaceChildren(
     h('div', { class: 'stage' }, glyph(seq), h('i', { class: 'baseline', 'aria-hidden': 'true' })),
     h('h2', { tabindex: '-1' }, title),
     h('p', { class: 'code-points' },
-      h('code', {}, seq.map(formatCp).join(' ')),
-      single?.status !== 'surrogate' && copyButton('character', seqToString(seq))),
+      h('code', {}, codePoints),
+      copyButton(single ? 'code point' : 'code points', codePoints),
+      single?.status !== 'surrogate' && copyButton(whole, seqToString(seq), `Copy ${whole}`)),
     note ? h('p', { class: 'note' }, note) : '',
     single ? charFacts(single) : '',
     emoji ? emojiFacts(emoji, single !== null) : '',
