@@ -1,16 +1,22 @@
 import { seqToString } from '../parse-input.ts';
+import { hasOwnColors } from '../preview.ts';
 import type { Seq } from '../types.ts';
 import { h, hexBox } from './dom.ts';
 
 /** U+1680, the Ogham space mark, is the one space that most fonts draw: as a line. */
 const HAS_NO_SHAPE = /^(?!\u1680)[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cs}\p{Cn}\p{Co}\p{Z}]$/u;
 const MARK = /^\p{M}$/u;
+const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\ufe0f]/u;
+
+/** Whether the browser draws an emoji in the colors of a color font. */
+export const isInColor = (seq: Seq) =>
+  EMOJI.test(seqToString(seq)) && hasOwnColors(getComputedStyle(document.body).fontFamily, seq);
 
 /** The character, or its code point in a box when there is nothing to see. */
 export function glyph(seq: Seq): HTMLElement {
   const text = seqToString(seq);
   if (seq.length === 1 && HAS_NO_SHAPE.test(text)) return hexBox(seq[0]!);
-  return h('span', { class: 'glyph', dir: 'auto' }, seq.length === 1 && MARK.test(text) ? `\u25cc${text}` : text);
+  return h('span', { class: isInColor(seq) ? 'glyph in-color' : 'glyph', dir: 'auto' }, seq.length === 1 && MARK.test(text) ? `\u25cc${text}` : text);
 }
 
 export const isInvisible = (seq: Seq) =>

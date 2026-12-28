@@ -1,8 +1,8 @@
-import { formatCp } from '../parse-input.ts';
+import { formatCp, splitGraphemes } from '../parse-input.ts';
 import type { Seq } from '../types.ts';
 import { count } from './support.ts';
 import { h, seqLink } from './dom.ts';
-import { glyph } from './glyph.ts';
+import { glyph, isInColor } from './glyph.ts';
 
 const EXAMPLES: { hash: string; label: string }[] = [
   { hash: '#00E9', label: 'é' },
@@ -42,6 +42,12 @@ export function renderRow(container: HTMLElement, seqs: Seq[], truncated: boolea
     h('ul', { class: 'chars' }, ...items),
     truncated ? h('p', { class: 'note' }, `Showing the first ${count(seqs.length, 'character', 'characters')}.`) : '',
   );
+}
+
+/** A text box has one text color, so it changes only when every character in it is an emoji drawn in color. */
+export function colorInput(input: HTMLInputElement) {
+  const { seqs, truncated } = splitGraphemes(input.value.replace(/\s/g, ''), 200);
+  input.classList.toggle('in-color', !truncated && seqs.length > 0 && seqs.every(isInColor));
 }
 
 /** Highlights one character of the row, or none for -1. The row itself stays, along with its scroll position. */

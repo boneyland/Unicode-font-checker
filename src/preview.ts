@@ -86,23 +86,33 @@ export function asText(seq: Seq): Seq {
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 
+/** Draws text small and counts its solid pixels that pass a test. */
+function countPixels(family: string, seq: Seq, ink: string, test: (r: number, g: number, b: number) => boolean): number {
+  canvas ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true });
+  if (!canvas) return 0;
+  canvas.clearRect(0, 0, 64, 64);
+  canvas.font = `32px ${family}`;
+  canvas.fillStyle = ink;
+  canvas.fillText(seqToString(seq), 8, 44);
+  const { data } = canvas.getImageData(0, 0, 64, 64);
+  let found = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3]! > 200 && test(data[i]!, data[i + 1]!, data[i + 2]!)) found++;
+  }
+  return found;
+}
+
 /**
  * Whether text in a loaded font comes out in color. Firefox draws some emoji with the system's color font even when a
  * black-and-white font has them, so color from such a font means that another one was used.
  */
 export function drawsInColor(family: string, seq: Seq): boolean {
-  canvas ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true });
-  if (!canvas) return false;
-  canvas.clearRect(0, 0, 64, 64);
-  canvas.font = `32px ${family}`;
-  canvas.fillText(seqToString(seq), 8, 44);
-  const { data } = canvas.getImageData(0, 0, 64, 64);
-  let colored = 0;
-  for (let i = 0; i < data.length; i += 4) {
-    const [r, g, b, a] = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
-    // Solid pixels only, and not the slight noise that privacy settings add to what a page can read back. Light and
-    // dark skin tones are not far from gray.
-    if (a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 25) colored++;
-  }
-  return colored > 20;
+  // Not the slight noise that privacy settings add to what a page can read back. Light and dark skin tones are not far
+  // from gray.
+  return countPixels(family, seq, '#000', (r, g, b) => Math.max(r, g, b) - Math.min(r, g, b) > 25) > 20;
+}
+
+/** Whether a font's own colors are used, grays included, and not just the text color. */
+export function hasOwnColors(family: string, seq: Seq): boolean {
+  return countPixels(family, seq, '#f00', (r, g, b) => r < 200 || g > 50 || b > 50) > 20;
 }

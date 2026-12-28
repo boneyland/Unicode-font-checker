@@ -110,7 +110,29 @@ try {
     const got = failed ? await run(text('.preview')) : await look();
     if (got !== want) failures.push(`${emoji} in ${font}: ${got}, not ${want}`);
   }
-  await type('👩🏽‍🚀');
+
+  // Firefox draws the black parts of an installed color font in the text color, which is nearly white in the dark theme.
+  await run(`document.documentElement.style.colorScheme = 'dark'`);
+  const stageColor = `getComputedStyle(document.querySelector('.stage .glyph')).color`;
+  await type('👨‍👩‍👧‍👦');
+  await until(text('#details h2'), 'family: man, woman, girl, boy');
+  await until(stageColor, 'rgb(0, 0, 0)');
+  const inputColor = `getComputedStyle(document.querySelector('#input')).color`;
+  await until(inputColor, 'rgb(0, 0, 0)');
+  await until(`getComputedStyle(document.querySelector('#input')).caretColor`, 'rgb(236, 236, 236)');
+  await type('👨‍👩‍👧‍👦 a'); // Letters would be hard to see in black.
+  await until(inputColor, 'rgb(236, 236, 236)');
+  await type('👨‍👩‍👧‍👦');
+  await until(inputColor, 'rgb(0, 0, 0)');
+  await run(`location.hash = '#1F600'`); // The box then holds a code point.
+  await until(`document.querySelector('#input').value`, 'U+1F600');
+  await until(inputColor, 'rgb(236, 236, 236)');
+  await type('©'); // An emoji that the page's own font draws in one color.
+  await until(text('#details h2'), 'COPYRIGHT SIGN');
+  await until(stageColor, 'rgb(236, 236, 236)');
+
+  await type('👨‍👩‍👧‍👦');
+  await run('scrollTo(0, 0)');
   await sleep(2000);
   const { data } = await send('browsingContext.captureScreenshot', { context });
   if (process.argv[2]) writeFileSync(process.argv[2], Buffer.from(data, 'base64'));
