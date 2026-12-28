@@ -1,4 +1,5 @@
-import { dataPath } from './data.ts';
+import { dataPath, OUTDATED } from './data.ts';
+import workerUrl from './search-worker.ts?worker&url';
 import type { SearchHit } from './types.ts';
 
 type Reply = { id: number; hits: SearchHit[] } | { id: number; error: string };
@@ -6,18 +7,26 @@ const waiting = new Map<number, { resolve: (hits: SearchHit[]) => void; reject: 
 let worker: Worker | undefined;
 let lastId = 0;
 
+/** The error event says nothing about the cause, so ask for the file again. After an update it is gone. */
+async function whyItFailed(): Promise<string> {
+  const res = await fetch(workerUrl, { method: 'HEAD', cache: 'no-store' }).catch(() => null);
+  return res?.status === 404 ? OUTDATED : 'Could not load the search index';
+}
+
 function start(): Worker {
-  const w = new Worker(new URL('./search-worker.ts', import.meta.url), { type: 'module' });
+  const w = new Worker(workerUrl, { type: 'module' });
   w.onmessage = ({ data }: MessageEvent<Reply>) => {
     const request = waiting.get(data.id);
     waiting.delete(data.id);
     if ('hits' in data) request?.resolve(data.hits);
     else request?.reject(new Error(data.error));
   };
-  w.onerror = () => {
-    for (const { reject } of waiting.values()) reject(new Error('Could not load the search index'));
+  w.onerror = async () => {
+    const failed = [...waiting.values()];
     waiting.clear();
     worker = undefined;
+    const message = await whyItFailed();
+    for (const { reject } of failed) reject(new Error(message));
   };
   return w;
 }

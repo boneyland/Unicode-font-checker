@@ -1,3 +1,4 @@
+import { OUTDATED } from '../data.ts';
 import { formatCp } from '../parse-input.ts';
 import type { Seq } from '../types.ts';
 import { writeHash } from '../url-state.ts';
@@ -26,10 +27,12 @@ export function hexBox(cp: number): HTMLElement {
 
 export const seqLink = (seq: Seq, props: Props, ...children: Child[]) => h('a', { href: writeHash({ seq }), ...props }, ...children);
 
+/** A failure with a way out: trying again, or a reload when this page is older than its files. */
 export function failure(message: string, retry: () => void): HTMLElement {
+  const [label, act] = message === OUTDATED ? ['Reload', () => location.reload()] as const : ['Try again', retry] as const;
   return h('div', { class: 'failure', role: 'alert' },
     h('p', {}, message.endsWith('.') ? message : `${message}. Check your connection.`),
-    h('button', { type: 'button', onclick: retry }, 'Try again'));
+    h('button', { type: 'button', onclick: act }, label));
 }
 
 const PAGE = 50;
