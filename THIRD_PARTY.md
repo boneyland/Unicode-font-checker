@@ -1,0 +1,15 @@
+# Third-party material
+
+| What | License | Text |
+|---|---|---|
+| Unicode Character Database, Unihan, emoji data | Unicode License v3 | https://www.unicode.org/license.txt |
+| CLDR annotations | Unicode License v3 | https://www.unicode.org/license.txt |
+| GNU Unifont | SIL Open Font License 1.1 (dual-licensed) | [Unifont-LICENSE.txt](public/fonts/Unifont-LICENSE.txt) |
+| DejaVu Sans | Bitstream Vera License and others | [DejaVu-LICENSE.txt](public/fonts/DejaVu-LICENSE.txt) |
+| Atkinson Hyperlegible Next and Mono | SIL Open Font License 1.1 | [AtkinsonHyperlegible-LICENSE.txt](public/fonts/AtkinsonHyperlegible-LICENSE.txt) |
+| Adobe Blank 2 | SIL Open Font License 1.1 | [AdobeBlank2-LICENSE.txt](public/fonts/AdobeBlank2-LICENSE.txt) |
+| HarfBuzz and harfbuzzjs | MIT | https://github.com/harfbuzz/harfbuzzjs/blob/main/LICENSE |
+
+Unicode data: Copyright © 1991-2026 Unicode, Inc. Unicode and the Unicode Logo are registered trademarks of Unicode, Inc.
+
+Unifont, DejaVu and the Atkinson fonts are served as subsets.
