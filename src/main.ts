@@ -132,9 +132,15 @@ async function select(seq: Seq | null, focus = false) {
 function lookUp(text: string): UrlState | null {
   const result = parseInput(text);
   const literal = result.kind === 'literal' ? result : null;
-  entered = result.kind === 'literal' || result.kind === 'codepoints' ? result.seqs.map((s) => s.slice(0, MAX_PARTS)) : [];
-  truncated = literal?.truncated ?? false;
-  renderMessage(el('message'), result.kind === 'error' ? result.message : undefined, literal?.suggestion);
+  const { seqs, truncated: cut } = 'seqs' in result ? result : { seqs: [], truncated: false };
+  entered = seqs.map((s) => s.slice(0, MAX_PARTS));
+  truncated = cut;
+  const long = seqs.some((s) => s.length > MAX_PARTS);
+  renderMessage(el('message'), {
+    error: result.kind === 'error' ? result.message : undefined,
+    note: long ? `A character here is too long, so only its first ${MAX_PARTS} code points are shown.` : undefined,
+    suggestion: literal?.suggestion,
+  });
   renderStart(el('start'), result.kind === 'empty');
   runSearch(literal?.query);
   // Words are more likely a search, so wait for a choice.
@@ -162,7 +168,7 @@ function onHashChange() {
   }
   input.value = state && 'query' in state ? state.query : '';
   lookUp(input.value);
-  if (state && 'error' in state) renderMessage(el('message'), state.error);
+  if (state && 'error' in state) renderMessage(el('message'), { error: state.error });
 }
 
 input.addEventListener('input', () => {

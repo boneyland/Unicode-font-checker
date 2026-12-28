@@ -4,7 +4,8 @@ export const MAX_CODE_POINT = 0x10ffff;
 const MAX_ITEMS = 200;
 const MAX_QUERY_LENGTH = 100;
 
-const ESCAPE = /U\+([0-9a-f]{1,8})|0x([0-9a-f]{1,8})|\\u\{([0-9a-f]{1,8})\}|\\u([0-9a-f]{4})|&#x([0-9a-f]{1,8});|&#([0-9]{1,10});/iy;
+// \U with a capital and eight digits is Python's. Any other escape may be in either case.
+const ESCAPE = /[Uu]\+([\da-fA-F]{1,8})|0[xX]([\da-fA-F]{1,8})|\\[uU]\{([\da-fA-F]{1,8})\}|\\U([\da-fA-F]{8})|\\[uU]([\da-fA-F]{4})|&#[xX]([\da-fA-F]{1,8});|&#(\d{1,10});/y;
 const BARE_HEX = /^[0-9a-f]{4,6}$/i;
 
 export function formatCp(cp: number): string {
@@ -45,8 +46,8 @@ function readEscapes(text: string): number[] | null {
     ESCAPE.lastIndex = pos;
     const m = ESCAPE.exec(text);
     if (!m) return null;
-    const hex = m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5];
-    cps.push(hex === undefined ? parseInt(m[6]!, 10) : parseInt(hex, 16));
+    const hex = m.slice(1, 7).find((digits) => digits !== undefined);
+    cps.push(hex === undefined ? parseInt(m[7]!, 10) : parseInt(hex, 16));
     pos = ESCAPE.lastIndex;
   }
   return cps.length ? cps : null;
@@ -57,7 +58,7 @@ function codepoints(cps: number[]): ParseResult {
   if (bad !== undefined) {
     return { kind: 'error', message: `${formatCp(bad)} is out of range. The highest code point is U+10FFFF.` };
   }
-  return { kind: 'codepoints', seqs: splitGraphemes(seqToString(cps), MAX_ITEMS).seqs };
+  return { kind: 'codepoints', ...splitGraphemes(seqToString(cps), MAX_ITEMS) };
 }
 
 function trimInput(text: string): string {

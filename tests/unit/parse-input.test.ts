@@ -14,6 +14,10 @@ describe('code point input', () => {
     ['1F600', [[0x1f600]]],
     ['\\u00e9', [[0xe9]]],
     ['\\u{1F600}', [[0x1f600]]],
+    ['\\U{1F600}', [[0x1f600]]],
+    ['\\U0001F600', [[0x1f600]]],
+    ['\\U0001F469\\u200d\\U0001F680', [[0x1f469, 0x200d, 0x1f680]]],
+    ['\\U00E9', [[0xe9]]],
     ['\\uD83D\\uDE00', [[0x1f600]]],
     ['&#233;', [[0xe9]]],
     ['&#xE9;', [[0xe9]]],
@@ -94,4 +98,9 @@ test('formatting', () => {
   expect(formatCp(0x41)).toBe('U+0041');
   expect(formatCp(0x1f600)).toBe('U+1F600');
   expect(seqToString([0x1f600, 0x41])).toBe('😀A');
+});
+
+test('a long list of code points reports that it was cut', () => {
+  expect(parseInput('U+4E2D '.repeat(201))).toMatchObject({ kind: 'codepoints', truncated: true });
+  expect(parseInput('U+4E2D '.repeat(200))).toMatchObject({ kind: 'codepoints', truncated: false });
 });

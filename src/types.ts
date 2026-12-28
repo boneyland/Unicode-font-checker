@@ -3,7 +3,7 @@ export type Seq = number[];
 export type ParseResult =
   | { kind: 'empty' }
   | { kind: 'error'; message: string }
-  | { kind: 'codepoints'; seqs: Seq[] }
+  | { kind: 'codepoints'; seqs: Seq[]; truncated: boolean }
   | { kind: 'literal'; seqs: Seq[]; truncated: boolean; query?: string; suggestion?: Seq };
 
 export interface CharInfo {

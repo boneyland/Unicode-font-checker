@@ -1,5 +1,6 @@
 import { formatCp } from '../parse-input.ts';
 import type { Seq } from '../types.ts';
+import { count } from './counts.ts';
 import { h, seqLink } from './dom.ts';
 import { glyph } from './glyph.ts';
 
@@ -11,9 +12,16 @@ const EXAMPLES: { hash: string; label: string }[] = [
   { hash: '#q=snowman', label: 'snowman' },
 ];
 
-export function renderMessage(container: HTMLElement, error?: string, suggestion?: Seq) {
+interface Message {
+  error?: string;
+  note?: string;
+  suggestion?: Seq;
+}
+
+export function renderMessage(container: HTMLElement, { error, note, suggestion }: Message = {}) {
   container.replaceChildren(
     ...(error ? [h('p', { class: 'error' }, error)] : []),
+    ...(note ? [h('p', { class: 'note' }, note)] : []),
     ...(suggestion ? [h('p', {}, seqLink(suggestion, {}, `Did you mean ${suggestion.map(formatCp).join(' ')}?`))] : []),
   );
 }
@@ -34,6 +42,6 @@ export function renderRow(container: HTMLElement, seqs: Seq[], selected: Seq | n
   container.replaceChildren(
     h('h2', {}, 'Characters you entered'),
     h('ul', { class: 'chars' }, ...items),
-    truncated ? h('p', { class: 'note' }, 'Showing the first 200 characters.') : '',
+    truncated ? h('p', { class: 'note' }, `Showing the first ${count(seqs.length, 'character', 'characters')}.`) : '',
   );
 }

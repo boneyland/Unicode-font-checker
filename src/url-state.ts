@@ -24,6 +24,6 @@ export function readHash(hash: string): UrlState | { error: string } | null {
 }
 
 export function writeHash(state: UrlState): string {
-  if ('query' in state) return `#q=${encodeURIComponent(state.query)}`;
+  if ('query' in state) return `#q=${encodeURIComponent(state.query.toWellFormed())}`;
   return `#${state.seq.map((cp) => cp.toString(16).toUpperCase().padStart(4, '0')).join('-')}`;
 }

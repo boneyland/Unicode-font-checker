@@ -18,3 +18,6 @@ test.each([{ seq: [0x41, 0x1f600] }, { query: 'left & right #1' }])('round trip 
   expect(readHash(writeHash(state))).toEqual(state);
 });
 test('writes four-digit hex', () => expect(writeHash({ seq: [0x41] })).toBe('#0041'));
+test('half of a surrogate pair in a search is replaced, not an error', () => {
+  expect(writeHash({ query: 'ab\ud83d' })).toBe('#q=ab%EF%BF%BD');
+});

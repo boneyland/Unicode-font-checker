@@ -110,6 +110,26 @@ test('a large paste is cut and stays responsive', async ({ page }) => {
   await expect(page.locator('#row')).toContainText('Showing the first 200 characters.');
   await expect(page.locator('#row a')).toHaveCount(200);
 });
+test('a long list of code points says that it was cut', async ({ page }) => {
+  await open(page, 'U+4E2D '.repeat(201));
+  await expect(page.locator('#row')).toContainText('Showing the first 200 characters.');
+});
+test('one very long character says that it was cut', async ({ page }) => {
+  await open(page, `a${'\u0301'.repeat(63)}`);
+  await expect(heading(page)).toHaveText('Sequence of 64 code points');
+  await expect(page.locator('#message')).toBeEmpty();
+  await page.getByRole('textbox').first().fill(`a${'\u0301'.repeat(64)}`);
+  await expect(page.locator('#message')).toHaveText('A character here is too long, so only its first 64 code points are shown.');
+  await expect(heading(page)).toHaveText('Sequence of 64 code points');
+});
+test('searching for half of a surrogate pair', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('textbox').first().evaluate((el: HTMLInputElement) => {
+    el.value = `snowman ${String.fromCharCode(0xd83d)}`;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page).toHaveURL(/#q=snowman%20%EF%BF%BD$/);
+});
 test('copying', async ({ page }) => {
   await open(page, 'é');
   await page.getByRole('button', { name: 'Copy UTF-8' }).click();
@@ -183,6 +203,10 @@ test('a GNU Unifont keycap is one image', async ({ page }) => {
   await open(page, '1️⃣');
   await downloads(page).getByLabel('Font name').fill('gnu unifont');
   await expect(downloads(page).getByRole('listitem').first()).toContainText('Draws it as one image');
+});
+test('emoji sequences count the fonts with only the pieces separately', async ({ page }) => {
+  await open(page, '👩🏽‍🚀');
+  await expect(downloads(page).getByRole('status')).toHaveText(/^\d+ fonts? draws? it as one image\. \d+ (has|have) the pieces only\.$/);
 });
 test('a slow lookup never replaces a later one', async ({ page }) => {
   await page.route('**/chars/13.json', async (r) => { await new Promise((f) => setTimeout(f, 1000)); await r.continue(); });
