@@ -85,6 +85,8 @@ function localBody(s: Subject, view: LocalView, scan: () => void): (Node | strin
         ...pagedList('fonts', matches, (m) =>
           fontRow(plain(m), s, m.family, m.support, m.color, [m.styles.map((f) => f.name).join(', ')])),
         set.skipped ? h('p', { class: 'note' }, `${count(set.skipped, 'font', 'fonts')} couldn't be read.`) : '',
+        // Browsers list the installed fonts once, when they start.
+        h('p', { class: 'note' }, 'Just installed a font? Restart your browser, then check again.'),
       ];
     }
   }

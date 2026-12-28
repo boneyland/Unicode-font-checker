@@ -383,6 +383,7 @@ test.describe('installed fonts', () => {
     await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
     await expect(installed(page)).toContainText('None of your installed fonts have it.');
     await expect(installed(page)).toContainText("1 font couldn't be read.");
+    await expect(installed(page)).toContainText('Just installed a font? Restart your browser, then check again.');
   });
   test('quick changes leave no outdated checks running', async ({ page }) => {
     await page.route('**/installed.ttf', (r) => r.fulfill({ body: DEJAVU }));
