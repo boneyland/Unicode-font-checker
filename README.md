@@ -47,4 +47,6 @@ Pushing to `main` builds, tests and deploys to GitHub Pages. In the repository s
 
 The font index refreshes monthly. GitHub pauses scheduled workflows in public repositories after 60 days without activity; the site stays up, and you can turn the workflow back on from the Actions tab.
 
+Status, known issues and the reasons behind decisions are in [docs/project-notes.md](docs/project-notes.md).
+
 Licenses for the bundled data and fonts are in [THIRD_PARTY.md](THIRD_PARTY.md).
