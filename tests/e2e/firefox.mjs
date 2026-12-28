@@ -15,6 +15,8 @@ const failures = [];
 const path = process.env.FIREFOX_PATH ?? 'firefox';
 const server = await preview({ preview: { port: 4175, strictPort: true }, logLevel: 'error' });
 const profile = mkdtempSync(join(tmpdir(), 'ff-'));
+// The dark theme, whatever the system uses. The built page follows only this, not a color-scheme set by a script.
+writeFileSync(join(profile, 'user.js'), 'user_pref("layout.css.prefers-color-scheme.content-override", 0);\n');
 const firefox = spawn(path, ['--headless', '--no-remote', '--profile', profile, `--remote-debugging-port=${PORT}`, 'about:blank'], { stdio: 'ignore', detached: true });
 let problem = null;
 firefox.on('error', (e) => { problem = e.message; });
@@ -112,7 +114,6 @@ try {
   }
 
   // Firefox draws the black parts of an installed color font in the text color, which is nearly white in the dark theme.
-  await run(`document.documentElement.style.colorScheme = 'dark'`);
   const stageColor = `getComputedStyle(document.querySelector('.stage .glyph')).color`;
   await type('👨‍👩‍👧‍👦');
   await until(text('#details h2'), 'family: man, woman, girl, boy');
