@@ -231,6 +231,26 @@ test('a character newer than the browser is drawn, not boxed', async ({ page }) 
   await expect(page.locator('#details .stage .glyph')).toHaveText('\u0378');
   await expect(page.locator('#details .stage .hexbox')).toHaveCount(0);
 });
+test('a character newer than the browser asks for the fonts that have it by name', async ({ page }) => {
+  // Firefox doesn't look through the installed fonts for a character it doesn't know, but uses those it is told to.
+  await page.route('**/chars/0.json', async (r) => {
+    const response = await r.fetch();
+    const record = { name: 'BRAND NEW LETTER', script: 'Greek', category: 'Lo', age: '99.0' };
+    await r.fulfill({ response, json: { ...await response.json(), [0x378]: record } });
+  });
+  await page.route('**/fonts/3.json', async (r) => {
+    const response = await r.fetch();
+    const { sets, map } = await response.json();
+    const fonts: { id: number; family: string }[] = await (await page.request.get(r.request().url().replace('fonts/3.json', 'fonts.json'))).json();
+    const ids = ['GNU Unifont', 'Plangothic P2'].map((family) => fonts.find((f) => f.family === family)!.id);
+    await r.fulfill({ response, json: { sets: [...sets, ids.join()], map: { ...map, [0x378]: sets.length } } });
+  });
+  await open(page, 'U+0378');
+  // Bitmap fonts come last: an older Unifont draws a box with the code point for characters it doesn't have.
+  await expect(page.locator('#details .stage .glyph')).toHaveCSS('font-family', /^Hyperlegible, .*sans-serif, "Plangothic P2", Unifont$/);
+  await open(page, 'é');
+  await expect(page.locator('#details .stage .glyph')).toHaveCSS('font-family', /sans-serif$/);
+});
 test('a search result newer than the browser is drawn, not boxed', async ({ page }) => {
   await page.route('**/search.txt', async (r) => {
     const response = await r.fetch();
