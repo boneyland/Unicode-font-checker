@@ -24,6 +24,24 @@ export function parseIndex(text: string): SearchEntry[] {
   });
 }
 
+const LEADS = ['G', 'GG', 'N', 'D', 'DD', 'R', 'M', 'B', 'BB', 'S', 'SS', '', 'J', 'JJ', 'C', 'K', 'T', 'P', 'H'];
+const VOWELS = [
+  'A', 'AE', 'YA', 'YAE', 'EO', 'E', 'YEO', 'YE', 'O', 'WA', 'WAE', 'OE', 'YO', 'U', 'WEO', 'WE', 'WI', 'YU', 'EU', 'YI', 'I',
+];
+const TAILS = [
+  '', 'G', 'GG', 'GS', 'N', 'NJ', 'NH', 'D', 'L', 'LG', 'LM', 'LB', 'LS', 'LT', 'LP', 'LH', 'M', 'B', 'BS', 'S', 'SS', 'NG',
+  'J', 'C', 'K', 'T', 'P', 'H',
+];
+let syllables: SearchEntry[] | undefined;
+
+/** The 11,172 Korean syllables, named by rule. They are left out of the index file. */
+function koreanSyllables(): SearchEntry[] {
+  return LEADS.flatMap((lead) => VOWELS.flatMap((vowel) => TAILS.map((tail) => lead + vowel + tail))).map((sound, i) => {
+    const words = ` hangul syllable ${sound.toLowerCase()}`;
+    return { seq: [0xac00 + i], name: `HANGUL SYLLABLE ${sound}`, nameWords: words, allWords: words };
+  });
+}
+
 function compareSeq(a: Seq, b: Seq): number {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     if (a[i] !== b[i]) return a[i]! - b[i]!;
@@ -36,7 +54,9 @@ export function searchNames(entries: SearchEntry[], query: string): SearchHit[] 
   if (whole === ' ') return [];
   const words = whole.trim().split(' ').map((w) => ` ${w}`);
   const hits: { entry: SearchEntry; rank: number }[] = [];
-  for (const entry of entries) {
+  // Only on request, or a search for "syllable" would find little else.
+  const all = words.includes(' hangul') ? entries.concat((syllables ??= koreanSyllables())) : entries;
+  for (const entry of all) {
     if (!words.every((w) => entry.allWords.includes(w))) continue;
     const rank = entry.nameWords === whole ? 0 : words.every((w) => entry.nameWords.includes(w)) ? 1 : 2;
     hits.push({ entry, rank });

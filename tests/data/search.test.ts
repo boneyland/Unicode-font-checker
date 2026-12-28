@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { parseIndex, searchNames } from '../../src/name-search.ts';
+import { source } from '../../scripts/sources.ts';
+import { parseNames } from '../../scripts/ucd-parse.ts';
 
 const entries = parseIndex(await readFile(new URL('../../public/data/search.txt', import.meta.url), 'utf8'));
 const keys = (q: string) => searchNames(entries, q).map((h) => h.seq.map((cp) => cp.toString(16)).join('-'));
@@ -24,11 +26,25 @@ test('each character appears once', () => {
 });
 test('patterned names are left out', () => {
   expect(keys('ideograph 4e2d')).not.toContain('4e2d');
-  expect(keys('hangul syllable ga')).toEqual([]);
+});
+test('Korean syllables are found by name', async () => {
+  expect(keys('hangul syllable ga')[0]).toBe('ac00');
+  expect(keys('HIH hangul')).toContain('d7a3');
+  const names = parseNames(await readFile(`${await source('ucd')}/extracted/DerivedName.txt`, 'utf8'));
+  const want = Array.from({ length: 11172 }, (_, i) => names.get(0xac00 + i)!.name);
+  const got = new Map(searchNames(entries, 'hangul syllable').map((h) => [h.seq[0], h.name]));
+  expect(want.map((_, i) => got.get(0xac00 + i))).toEqual(want);
+});
+test('Korean syllables do not flood other searches', () => {
+  expect(keys('syllable')).not.toContain('ac00');
+  expect(keys('syllable ga')).not.toContain('ac00');
 });
 test('a search is fast', () => {
   searchNames(entries, 'letter');
   const start = performance.now();
   searchNames(entries, 'latin small letter');
   expect(performance.now() - start).toBeLessThan(100);
+  const korean = performance.now();
+  searchNames(entries, 'hangul syllable ga');
+  expect(performance.now() - korean).toBeLessThan(100);
 });
