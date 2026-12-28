@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 const FONT = readFileSync('public/fonts/AtkinsonHyperlegibleNext.woff2');
 
@@ -164,16 +164,25 @@ test('a preview never falls back to another font', async ({ page }) => {
   await real.evaluate((el) => (el.textContent = ''));
   expect(drawn.equals(await real.screenshot())).toBe(false);
 });
-test('previews still show in fonts that lack the invisible joiners', async ({ page }) => {
-  for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', 'dejavu']]) {
-    await open(page, text!);
-    await downloads(page).getByLabel('Font name').fill(family!);
+/** Whether the preview has visible pixels: it changes when its text is taken away. */
+async function draws(preview: Locator) {
+  const before = await preview.screenshot();
+  await preview.evaluate((el) => (el.textContent = ''));
+  return !before.equals(await preview.screenshot());
+}
+for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', 'dejavu'], ['a\u20d7', 'dejavu'], ['a\u20d7', 'gnu unifont'], ['1️⃣', 'gnu unifont']] as const) {
+  test(`${text} is drawn in ${family}`, async ({ page }) => {
+    await open(page, text);
+    await downloads(page).getByLabel('Font name').fill(family);
     const preview = downloads(page).locator('.preview[data-state=ready]').first();
     await expect(preview).toBeVisible();
-    const drawn = await preview.screenshot();
-    await preview.evaluate((el) => (el.textContent = ''));
-    expect(drawn.equals(await preview.screenshot()), family).toBe(false);
-  }
+    expect(await draws(preview)).toBe(true);
+  });
+}
+test('a GNU Unifont keycap is one image', async ({ page }) => {
+  await open(page, '1️⃣');
+  await downloads(page).getByLabel('Font name').fill('gnu unifont');
+  await expect(downloads(page).getByRole('listitem').first()).toContainText('Draws it as one image');
 });
 test('a slow lookup never replaces a later one', async ({ page }) => {
   await page.route('**/chars/13.json', async (r) => { await new Promise((f) => setTimeout(f, 1000)); await r.continue(); });

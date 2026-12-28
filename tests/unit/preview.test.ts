@@ -38,12 +38,26 @@ test('a font without a regular weight asks for the one it has', async () => {
   await loadPreview({ ...google, variant: 'wght@300' }, [0x41]);
   expect(fetched[0]).toBe('https://fonts.googleapis.com/css2?family=Noto%20Sans%20SC:wght@300&text=A');
 });
-test('a self-hosted font loads only the slices it needs', async () => {
-  await loadPreview({ ...google, source: 'self', file: 'font-files/u/{shard}.woff2', slices: [0, 8, 0x7c, 0x7d] }, [0x1f469, 0x200d, 0x1f680]);
-  expect(faces.filter((f) => f.src.includes('font-files')).map((f) => f.src)).toEqual([
-    'url("./data/font-files/u/8.woff2")', 'url("./data/font-files/u/7d.woff2")',
-  ]);
+const self: PublicFont = { ...google, source: 'self', file: 'font-files/u/{shard}.woff2', slices: [0, 8, 0x7c, 0x7d] };
+const files = () => faces.filter((f) => f.src.includes('font-files')).map((f) => [f.src, f.descriptors?.unicodeRange]);
+test.each([
+  ['a letter and a mark from another block', [0x61, 0x20d7], '0'],
+  ['a keycap', [0x31, 0xfe0f, 0x20e3], '0'],
+  ['joined characters of one slice', [0x1f469, 0x200d, 0x1f680], '7d'],
+])('a self-hosted font draws %s from the first character\'s slice alone', async (_, seq, slice) => {
+  await loadPreview(self, seq);
+  expect(files()).toEqual([[`url("./data/font-files/u/${slice}.woff2")`, undefined]]);
   expect(fetched).toEqual([]);
+});
+test('a self-hosted font has no preview for a sequence that needs two slices', async () => {
+  await expect(loadPreview(self, [0x1f469, 0x1f3fd])).rejects.toThrow();
+  expect(files()).toEqual([]);
+});
+test('pieces shown side by side may come from several slices', async () => {
+  await loadPreview(self, [0x1f469, 0x1f3fd, 0x200d, 0x1f680], true);
+  expect(files()).toEqual([
+    ['url("./data/font-files/u/7c.woff2")', 'U+1f000-1f3ff'], ['url("./data/font-files/u/7d.woff2")', 'U+1f400-1f7ff'],
+  ]);
 });
 test('an installed font is used by name', async () => {
   await loadPreview({ postscriptName: 'My"Font\\X' }, [0x41]);

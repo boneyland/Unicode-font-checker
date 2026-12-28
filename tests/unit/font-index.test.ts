@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { buildShards, toRanges, variantFor } from '../../scripts/font-shards.ts';
+import { buildShards, sliceMembers, toRanges, variantFor } from '../../scripts/font-shards.ts';
 import { isSequence, isVariant, parseCoverage, publicFontsFor, requiredParts } from '../../src/font-index.ts';
 import type { PublicFont } from '../../src/types.ts';
 
@@ -65,3 +65,11 @@ test('kinds of sequence', () => {
 test.each([
   [['400', '700'], undefined], [['300', '700'], 'wght@300'], [['700'], 'wght@700'], [['400i'], 'ital@1'], [['300i'], 'ital,wght@1,300'],
 ])('variantFor %j', (keys, want) => expect(variantFor(keys)).toBe(want));
+
+test('every slice of a font has all of its marks and joiners', () => {
+  const slices = sliceMembers([0x41, 0x301, 0x200d, 0x20d7, 0xfe0f, 0x4e2d]);
+  const shared = [0x301, 0x200d, 0x20d7, 0xfe0f];
+  expect(slices.get(0)).toEqual([0x41, ...shared]);
+  expect(slices.get(0x4e2d >> 10)).toEqual([0x4e2d, ...shared]);
+  expect([...slices.keys()].sort((a, b) => a - b)).toEqual([0, 0x8, 0x13, 0x3f]);
+});

@@ -9,7 +9,7 @@ import { isSequence, parseCoverage, requiredParts, seqKey } from '../src/font-in
 import { seqToString } from '../src/parse-input.ts';
 import { openShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
-import { buildShards, toRanges, variantFor } from './font-shards.ts';
+import { buildShards, sliceMembers, toRanges, variantFor } from './font-shards.ts';
 import { source, type SourceName } from './sources.ts';
 
 const OUT = new URL('../public/data/', import.meta.url);
@@ -98,17 +98,22 @@ function covers(coverage: string) {
   return (cp: number) => ranges.some(([a, b]) => cp >= a && cp <= b);
 }
 
+/** The keys of the emoji sequences that a font draws as one image. */
+async function drawnSequences(name: string, has: (cp: number) => boolean, data: () => Promise<ArrayBuffer>): Promise<string[]> {
+  if (![0x1f468, 0x1f1e6, 0x1f3f4, 0x20e3].some(has)) return [];
+  const seqs = emojiSeqs.filter((seq) => requiredParts(seq).every(has));
+  if (!seqs.length) return [];
+  const drawn = seqs.filter(await openShaper(await data()));
+  console.log(`${name}: draws ${drawn.length} of ${seqs.length} emoji sequences`);
+  return drawn.map(seqKey);
+}
+
 async function shapeEmoji(families: Family[]): Promise<Coverage['sequences']> {
   const out: Coverage['sequences'] = {};
   for (const f of families) {
-    const has = covers(f.coverage);
-    if (![0x1f468, 0x1f1e6, 0x1f3f4, 0x20e3].some(has)) continue;
-    const seqs = emojiSeqs.filter((seq) => requiredParts(seq).every(has));
-    if (!seqs.length) continue;
-    const drawsAsOne = await openShaper(await fontFile(f.family, f.variant));
-    const drawn = seqs.filter(drawsAsOne);
-    for (const seq of drawn) (out[seqKey(seq)] ??= []).push(f.family);
-    console.log(`${f.family}: draws ${drawn.length} of ${seqs.length} emoji sequences`);
+    for (const key of await drawnSequences(f.family, covers(f.coverage), () => fontFile(f.family, f.variant))) {
+      (out[key] ??= []).push(f.family);
+    }
   }
   return out;
 }
@@ -159,17 +164,25 @@ const SELF: { source: SourceName; path: string; slug: string; font: Omit<PublicF
   },
 ];
 
-async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<{ font: Omit<PublicFont, 'id'>; coverage: string }> {
+interface SelfHosted {
+  font: Omit<PublicFont, 'id'>;
+  coverage: string;
+  sequences: string[];
+}
+
+async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted> {
   const data = await readFile((await source(self.source)) + self.path);
   const cps = await readCharacterMap(data);
-  const slices = Map.groupBy(cps, (cp) => cp >> 10);
+  const slices = sliceMembers(cps);
   await mkdir(new URL(`font-files/${self.slug}/`, OUT), { recursive: true });
   for (const [shard, members] of slices) {
     const file = await subsetFont(data, seqToString(members), { targetFormat: 'woff2' });
     await writeFile(new URL(`font-files/${self.slug}/${shard.toString(16)}.woff2`, OUT), file);
   }
   const file = `font-files/${self.slug}/{shard}.woff2`;
-  return { font: { ...self.font, source: 'self', file, slices: [...slices.keys()] }, coverage: toRanges(cps) };
+  const all = new Set(cps);
+  const sequences = await drawnSequences(self.font.family, (cp) => all.has(cp), async () => new Uint8Array(data).buffer);
+  return { font: { ...self.font, source: 'self', file, slices: [...slices.keys()] }, coverage: toRanges(cps), sequences };
 }
 
 const { families, sequences } = process.argv.includes('--offline') ? ((await readJson(COVERAGE)) as Coverage) : await refresh();
@@ -192,6 +205,7 @@ for (const self of SELF) {
   const built = await sliceSelfHosted(self);
   fonts.push(built.font);
   coverage.push(parseCoverage(built.coverage));
+  for (const key of built.sequences) (sequences[key] ??= []).push(built.font.family);
 }
 
 const shards = buildShards(coverage);
@@ -200,7 +214,7 @@ for (const [shard, content] of shards) {
 }
 await writeFile(new URL('font-shards.json', OUT), JSON.stringify([...shards.keys()]));
 await writeFile(new URL('fonts.json', OUT), JSON.stringify(fonts.map((f, id) => ({ id, ...f }))));
-const idOf = new Map(families.map((f, id) => [f.family, id]));
+const idOf = new Map(fonts.map((f, id) => [f.family, id]));
 const seqIds = Object.entries(sequences).map(([key, names]) => [key, toRanges(names.map((n) => idOf.get(n)!))]);
 await writeFile(new URL('font-seqs.json', OUT), JSON.stringify(Object.fromEntries(seqIds)));
 console.log(`${fonts.length} fonts, ${shards.size} index files, ${seqIds.length} emoji sequences`);

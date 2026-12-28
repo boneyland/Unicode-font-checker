@@ -1,4 +1,4 @@
-import type { FontShard } from '../src/font-index.ts';
+import { isMarkOrJoiner, type FontShard } from '../src/font-index.ts';
 
 export function toRanges(values: Iterable<number>): string {
   const sorted = [...new Set(values)].sort((a, b) => a - b);
@@ -38,6 +38,17 @@ export function buildShards(coverage: [number, number][][]): Map<number, FontSha
     shard.map[cp] = known.get(set)!;
   }
   return shards;
+}
+
+/**
+ * Splits a font's characters into slices of 1,024 code points. Its marks and joiners go in every slice, because a
+ * browser only places a mark on a letter, or joins two characters, when all of them come from the same file.
+ */
+export function sliceMembers(cps: number[]): Map<number, number[]> {
+  const shared = cps.filter(isMarkOrJoiner);
+  const slices = Map.groupBy(cps, (cp) => cp >> 10);
+  for (const [slice, members] of slices) slices.set(slice, [...new Set([...members.filter((cp) => !isMarkOrJoiner(cp)), ...shared])]);
+  return slices;
 }
 
 /** The css2 axis spec for a family without a regular style, from keys such as "300" and "700i". */

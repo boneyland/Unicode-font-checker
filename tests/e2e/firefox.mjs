@@ -71,7 +71,7 @@ try {
 
   // Firefox draws some emoji with the system's color font even when a black-and-white font has them.
   // Such a preview must not be shown as if the listed font drew it.
-  const colored = async () => {
+  const look = async () => {
     const [x, y, width, height] = JSON.parse(await run(`{ const r = document.querySelector('.preview').getBoundingClientRect(); JSON.stringify([r.x, r.y, r.width, r.height]); }`));
     const { data } = await send('browsingContext.captureScreenshot', { context, clip: { type: 'box', x, y, width, height } });
     // The page's own colors never have more red than blue, except in the white of the light theme.
@@ -79,13 +79,18 @@ try {
       const image = new Image(); image.src = 'data:image/png;base64,${data}'; await image.decode();
       const g = new OffscreenCanvas(image.width, image.height).getContext('2d'); g.drawImage(image, 0, 0);
       const { data } = g.getImageData(0, 0, image.width, image.height);
-      for (let i = 0; i < data.length; i += 4) if (data[i] > data[i + 2] + 20) return true;
-      return false;
+      let ink = false;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > data[i + 2] + 20) return 'color';
+        if (Math.abs(data[i] - data[0]) > 60) ink = true;
+      }
+      return ink ? 'mono' : 'blank';
     })()`);
   };
   for (const [emoji, font, want] of [
     ['👩🏽‍🚀', 'Noto Emoji', 'preview unavailable'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
     ['1️⃣', 'Noto Emoji', 'mono'], ['👩🏽‍🚀', 'GNU Unifont Upper', 'mono'], ['❤️', 'DejaVu Sans', 'mono'], ['👩🏽‍🚀', 'Noto Color Emoji', 'color'],
+    ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'],
   ]) {
     await type(emoji);
     await until(`document.querySelector('#font-name') ? 'listed' : ''`, 'listed');
@@ -95,7 +100,7 @@ try {
     await run(`document.querySelector('.preview').scrollIntoView({ block: 'center' })`);
     await sleep(200);
     const failed = (await run(`document.querySelector('.preview').dataset.state`)) === 'failed';
-    const got = failed ? await run(text('.preview')) : (await colored()) ? 'color' : 'mono';
+    const got = failed ? await run(text('.preview')) : await look();
     if (got !== want) failures.push(`${emoji} in ${font}: ${got}, not ${want}`);
   }
   await type('👩🏽‍🚀');

@@ -24,6 +24,10 @@ test('😀', async () => {
 test.each(['👩🏽‍🚀', '🇲🇾', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿'])('Noto Color Emoji draws %s as one image', async (text) => {
   expect((await matches(text)).get('Noto Color Emoji')?.support).toBe('single');
 });
+test('GNU Unifont draws keycaps as one image', async () => {
+  const m = await Promise.all([...'0123456789#*'].map((c) => matches(`${c}\ufe0f\u20e3`)));
+  expect(m.map((x) => x.get('GNU Unifont')?.support)).toEqual(Array(12).fill('single'));
+});
 test('Unifont has only the pieces of a flag', async () => {
   expect((await matches('🇲🇾')).get('GNU Unifont Upper')?.support).toBe('pieces');
 });

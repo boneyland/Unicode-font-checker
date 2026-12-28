@@ -24,10 +24,7 @@ function supportLabel(support: Support, s: Subject): string | null {
   return support === 'pieces' ? 'Has the pieces only' : 'Has the pieces. Could not check if it combines them.';
 }
 
-/**
- * The text a preview shows, in pieces. A browser skips a font for a whole sequence if it lacks an invisible joiner,
- * so leave joiners out unless the font uses them to draw one image.
- */
+/** The text a preview shows. Emoji that the font has but doesn't combine are shown as separate pieces. */
 function previewPieces(s: Subject, support: Support, color: boolean): Seq[] {
   const parts = requiredParts(s.seq);
   if (!isSequence(s.seq)) return [parts];
@@ -48,7 +45,7 @@ const observer = new IntersectionObserver((entries) => {
 async function showPreview(el: HTMLElement) {
   const { target, seq, pieces, color } = targets.get(el)!;
   try {
-    const family = await loadPreview(target, seq);
+    const family = await loadPreview(target, seq, pieces.length > 1);
     if (!color && pieces.some((piece) => drawsInColor(family, piece))) throw new Error('Drawn by another font');
     el.style.fontFamily = family;
     el.replaceChildren(...pieces.map((piece) => h('span', {}, seqToString(piece))));

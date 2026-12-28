@@ -1,4 +1,5 @@
 import { dataPath } from './data.ts';
+import { isMarkOrJoiner, requiredParts } from './font-index.ts';
 import { seqToString } from './parse-input.ts';
 import type { PublicFont, Seq } from './types.ts';
 
@@ -23,34 +24,52 @@ async function googleFile(font: PublicFont, seq: Seq): Promise<string> {
   return url;
 }
 
-async function start(target: PreviewTarget, seq: Seq): Promise<string> {
+/** Loads the slices with the sequence's characters, each used only for its own range, so no two are drawn together. */
+async function loadPieces(font: PublicFont, family: string, seq: Seq) {
+  const slices = [...new Set(seq.map((cp) => cp >> 10))].filter((s) => font.slices!.includes(s)).sort((a, b) => a - b);
+  await Promise.all(slices.map((s) => load(family, sliceUrl(font, s), {
+    unicodeRange: `U+${(s << 10).toString(16)}-${((s << 10) + 0x3ff).toString(16)}`,
+  })));
+}
+
+/** Loads the first character's slice, which must have the rest: characters from two files are never drawn as one. */
+async function loadWhole(font: PublicFont, family: string, seq: Seq) {
+  const [first, ...rest] = requiredParts(seq);
+  const slice = first! >> 10;
+  if (!font.slices!.includes(slice) || !rest.every((cp) => cp >> 10 === slice || isMarkOrJoiner(cp))) {
+    throw new Error(`No single slice of ${font.family} has the whole sequence`);
+  }
+  await load(family, sliceUrl(font, slice));
+}
+
+const sliceUrl = (font: PublicFont, slice: number) => `url("${dataPath(font.file!.replace('{shard}', slice.toString(16)))}")`;
+
+async function start(target: PreviewTarget, seq: Seq, split: boolean): Promise<string> {
   const family = `preview-${++count}`;
   if ('postscriptName' in target) {
     await load(family, `local("${target.postscriptName.replace(/["\\]/g, '\\$&')}")`);
   } else if (target.source === 'google') {
     await load(family, `url("${await googleFile(target, seq)}")`);
   } else {
-    const shards = [...new Set(seq.map((cp) => cp >> 10))].filter((s) => target.slices!.includes(s)).sort((a, b) => a - b);
-    await Promise.all(shards.map((s) => load(
-      family,
-      `url("${dataPath(target.file!.replace('{shard}', s.toString(16)))}")`,
-      { unicodeRange: `U+${(s << 10).toString(16)}-${((s << 10) + 0x3ff).toString(16)}` },
-    )));
+    await (split ? loadPieces(target, family, requiredParts(seq)) : loadWhole(target, family, seq));
   }
   return `"${family}", "${BLANK}"`;
 }
 
-/** Loads one font for one sequence. Resolves to a font-family value, or rejects if the font can't load. */
-export async function loadPreview(target: PreviewTarget, seq: Seq): Promise<string> {
+/**
+ * Loads one font for one sequence, or for its characters shown side by side when `split`. Resolves to a font-family
+ * value, or rejects if the font can't load.
+ */
+export async function loadPreview(target: PreviewTarget, seq: Seq, split = false): Promise<string> {
   blank ??= load(BLANK, 'url("./fonts/AdobeBlank2.woff")').catch((e) => {
     blank = undefined;
     throw e;
   });
   await blank;
-  const key = `${'postscriptName' in target ? `local:${target.postscriptName}` : target.id}/${seq.join()}`;
+  const key = `${'postscriptName' in target ? `local:${target.postscriptName}` : target.id}/${split ? 'split/' : ''}${seq.join()}`;
   let pending = loaded.get(key);
   if (!pending) {
-    pending = start(target, seq);
+    pending = start(target, seq, split);
     pending.catch(() => loaded.delete(key));
     loaded.set(key, pending);
   }
