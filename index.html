@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Identify any Unicode character or emoji, and find fonts that can render it." />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Unicode font checker</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Unicode font checker</h1>
+      <label for="input">Paste a character, type a code point, or search by name</label>
+      <input id="input" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" autofocus />
+      <div id="message" role="status"></div>
+    </header>
+    <main>
+      <div id="start"></div>
+      <div id="results"></div>
+      <div id="row"></div>
+      <div class="columns">
+        <article id="details"></article>
+        <div id="fonts"></div>
+      </div>
+    </main>
+    <noscript>This page needs JavaScript to look up characters.</noscript>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

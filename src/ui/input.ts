@@ -1,0 +1,39 @@
+import { formatCp } from '../parse-input.ts';
+import type { Seq } from '../types.ts';
+import { h, seqLink } from './dom.ts';
+import { glyph } from './glyph.ts';
+
+const EXAMPLES: { hash: string; label: string }[] = [
+  { hash: '#00E9', label: 'é' },
+  { hash: '#1F469-1F3FD-200D-1F680', label: '👩🏽‍🚀' },
+  { hash: '#4E2D', label: '中' },
+  { hash: '#200B', label: 'U+200B' },
+  { hash: '#q=snowman', label: 'snowman' },
+];
+
+export function renderMessage(container: HTMLElement, error?: string, suggestion?: Seq) {
+  container.replaceChildren(
+    ...(error ? [h('p', { class: 'error' }, error)] : []),
+    ...(suggestion ? [h('p', {}, seqLink(suggestion, {}, `Did you mean ${suggestion.map(formatCp).join(' ')}?`))] : []),
+  );
+}
+
+export function renderStart(container: HTMLElement, visible: boolean) {
+  if (!visible) return container.replaceChildren();
+  container.replaceChildren(
+    h('p', {}, 'See what any character is, and which fonts can show it instead of an empty box.'),
+    h('ul', { class: 'examples', 'aria-label': 'Examples' }, ...EXAMPLES.map((e) => h('li', {}, h('a', { href: e.hash }, e.label)))),
+  );
+}
+
+export function renderRow(container: HTMLElement, seqs: Seq[], selected: Seq | null, truncated: boolean) {
+  if (!seqs.length) return container.replaceChildren();
+  const current = seqs.findIndex((s) => s.join() === selected?.join());
+  const items = seqs.map((seq, i) =>
+    h('li', {}, seqLink(seq, { 'aria-label': seq.map(formatCp).join(' '), 'aria-current': i === current ? 'true' : undefined }, glyph(seq))));
+  container.replaceChildren(
+    h('h2', {}, 'Characters you entered'),
+    h('ul', { class: 'chars' }, ...items),
+    truncated ? h('p', { class: 'note' }, 'Showing the first 200 characters.') : '',
+  );
+}

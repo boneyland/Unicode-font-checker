@@ -1,0 +1,227 @@
+import { readFileSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+
+const FONT = readFileSync('public/fonts/AtkinsonHyperlegibleNext.woff2');
+
+/** Stands in for Google Fonts, so tests don't depend on the network. */
+async function stubGoogle(page: Page) {
+  await page.route('https://fonts.googleapis.com/**', (r) =>
+    r.fulfill({ contentType: 'text/css', headers: { 'access-control-allow-origin': '*' }, body: '@font-face{src:url(https://fonts.gstatic.com/x.woff2)}' }));
+  await page.route('https://fonts.gstatic.com/**', (r) =>
+    r.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: FONT }));
+}
+const errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors.length = 0;
+  page.on('pageerror', (e) => errors.push(e.message));
+  await stubGoogle(page);
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+const open = async (page: Page, text: string) => {
+  await page.goto('./');
+  await page.getByRole('textbox').first().fill(text);
+};
+const heading = (page: Page) => page.locator('#details h2');
+const downloads = (page: Page) => page.getByRole('region', { name: 'Available to download' });
+
+test('a pasted character', async ({ page }) => {
+  await open(page, 'é');
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+  await expect(page.locator('#details')).toContainText('Latin-1 Supplement');
+  await expect(page.locator('#details')).toContainText('C3 A9');
+  await expect(downloads(page).getByRole('listitem').first()).toBeVisible();
+  await expect(page).toHaveURL(/#00E9$/);
+});
+test('a code point', async ({ page }) => {
+  await open(page, 'U+1F600');
+  await expect(heading(page)).toHaveText('GRINNING FACE');
+  await expect(page.locator('#details')).toContainText('Smileys & Emotion');
+  await expect(downloads(page)).toContainText('Noto Color Emoji');
+});
+test('an emoji sequence shows the whole, then its parts', async ({ page }) => {
+  await open(page, '👩🏽‍🚀');
+  await expect(heading(page)).toHaveText('woman astronaut: medium skin tone');
+  await expect(downloads(page).getByRole('listitem').filter({ hasText: 'Noto Color Emoji' })).toContainText('Draws it as one image');
+  await expect(downloads(page).getByRole('listitem').filter({ hasText: 'GNU Unifont Upper' })).toContainText('Has the pieces only');
+  await page.locator('#details').getByRole('link', { name: /ROCKET/ }).click();
+  await expect(heading(page)).toHaveText('ROCKET');
+  await page.goBack();
+  await expect(heading(page)).toHaveText('woman astronaut: medium skin tone');
+});
+test('several characters', async ({ page }) => {
+  await open(page, 'é中😀');
+  await expect(page.locator('#row a')).toHaveCount(3);
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+  await page.locator('#row a').nth(1).click();
+  await expect(heading(page)).toHaveText('CJK UNIFIED IDEOGRAPH-4E2D');
+  await expect(page.locator('#row a')).toHaveCount(3);
+  await expect(page.locator('#row a').nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('#details')).toContainText('zhōng');
+});
+test('text of letters also shows its characters', async ({ page }) => {
+  await open(page, 'abc');
+  await page.locator('#row a').nth(2).click();
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER C');
+});
+test('searching by name', async ({ page }) => {
+  await open(page, 'snowman');
+  await expect(page.locator('#results li').first()).toContainText('U+2603');
+  await expect(page).toHaveURL(/#q=snowman$/);
+  await page.getByRole('textbox').first().press('Enter');
+  await expect(heading(page)).toHaveText('SNOWMAN');
+  await expect(downloads(page)).toContainText('DejaVu Sans');
+  await page.goBack();
+  await expect(page.locator('#results li').first()).toContainText('U+2603');
+  await expect(page.getByRole('textbox').first()).toHaveValue('snowman');
+});
+test('Enter pressed before results arrive opens the first one', async ({ page }) => {
+  await page.route('**/search.txt', async (r) => { await new Promise((f) => setTimeout(f, 500)); await r.continue(); });
+  await open(page, 'snowman');
+  await page.getByRole('textbox').first().press('Enter');
+  await expect(heading(page)).toHaveText('SNOWMAN');
+});
+test('no names match', async ({ page }) => {
+  await open(page, 'zzzz');
+  await expect(page.locator('#results')).toContainText('No characters named "zzzz".');
+  await expect(page.locator('#row a')).toHaveCount(4);
+});
+test('digits offer a code point', async ({ page }) => {
+  await open(page, '1234');
+  await page.getByRole('link', { name: 'Did you mean U+1234?' }).click();
+  await expect(heading(page)).toHaveText('ETHIOPIC SYLLABLE SEE');
+});
+test('a shared link', async ({ page }) => {
+  await page.goto('./#1F600');
+  await expect(heading(page)).toHaveText('GRINNING FACE');
+  await page.goto('./#zzz');
+  await expect(page.locator('#message')).toHaveText("This link doesn't contain a valid character.");
+});
+test('out of range', async ({ page }) => {
+  await open(page, 'U+110000');
+  await expect(page.locator('#message')).toHaveText('U+110000 is out of range. The highest code point is U+10FFFF.');
+});
+test('a large paste is cut and stays responsive', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('textbox').first().evaluate((el: HTMLInputElement) => {
+    el.value = '中'.repeat(1_000_000);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.locator('#row')).toContainText('Showing the first 200 characters.');
+  await expect(page.locator('#row a')).toHaveCount(200);
+});
+test('copying', async ({ page }) => {
+  await open(page, 'é');
+  await page.getByRole('button', { name: 'Copy UTF-8' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('C3 A9');
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+});
+test('filtering fonts', async ({ page }) => {
+  await open(page, 'A');
+  await expect(downloads(page).getByRole('listitem')).toHaveCount(50);
+  await downloads(page).getByRole('button', { name: /Show/ }).click();
+  await expect(downloads(page).getByRole('listitem')).toHaveCount(100);
+  await downloads(page).getByLabel('Font name').fill('roboto');
+  await expect(downloads(page).getByRole('listitem').first()).toContainText('Roboto');
+  await downloads(page).getByLabel('Category').selectOption('Monospace');
+  await expect(downloads(page).getByRole('listitem')).toHaveCount(1);
+  await expect(downloads(page)).toContainText('Roboto Mono');
+  await downloads(page).getByLabel('Font name').fill('qqqq');
+  await expect(downloads(page)).toContainText('No fonts match this filter.');
+});
+test('special code points', async ({ page }) => {
+  await open(page, 'U+E000');
+  await expect(page.locator('#details')).toContainText('Private use');
+  for (const cp of ['U+0000', 'U+D83D', 'U+FFFF', 'U+0378']) {
+    await page.getByRole('textbox').first().fill(cp);
+    await expect(page.locator('#fonts')).toContainText('This code point has no visible glyph, so there are no fonts to list.');
+  }
+});
+test('a combining mark sits on a dotted circle', async ({ page }) => {
+  await open(page, 'U+0301');
+  await expect(page.locator('#details .stage .glyph')).toHaveText('◌́');
+});
+test('a failed preview says so', async ({ page }) => {
+  await page.unroute('https://fonts.gstatic.com/**');
+  await page.route('https://fonts.gstatic.com/**', (r) => r.abort());
+  await open(page, 'é');
+  await expect(downloads(page).getByRole('listitem').first()).toContainText('preview unavailable');
+});
+test('a preview never falls back to another font', async ({ page }) => {
+  // The stub font has no snowman, so its preview must look exactly like an empty one.
+  await open(page, '☃');
+  await downloads(page).getByLabel('Font name').fill('noto sans symbols');
+  const preview = downloads(page).locator('.preview[data-state=ready]').first();
+  await expect(preview).toBeVisible();
+  const withText = await preview.screenshot();
+  await preview.evaluate((el) => (el.textContent = ''));
+  expect(withText.equals(await preview.screenshot())).toBe(true);
+  // And a font that has it draws something.
+  await downloads(page).getByLabel('Font name').fill('dejavu');
+  const real = downloads(page).locator('.preview[data-state=ready]').first();
+  await expect(real).toBeVisible();
+  const drawn = await real.screenshot();
+  await real.evaluate((el) => (el.textContent = ''));
+  expect(drawn.equals(await real.screenshot())).toBe(false);
+});
+test('previews still show in fonts that lack the invisible joiners', async ({ page }) => {
+  for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', 'dejavu']]) {
+    await open(page, text!);
+    await downloads(page).getByLabel('Font name').fill(family!);
+    const preview = downloads(page).locator('.preview[data-state=ready]').first();
+    await expect(preview).toBeVisible();
+    const drawn = await preview.screenshot();
+    await preview.evaluate((el) => (el.textContent = ''));
+    expect(drawn.equals(await preview.screenshot()), family).toBe(false);
+  }
+});
+test('a slow lookup never replaces a later one', async ({ page }) => {
+  await page.route('**/chars/13.json', async (r) => { await new Promise((f) => setTimeout(f, 1000)); await r.continue(); });
+  await open(page, 'U+4E2D');
+  await page.getByRole('textbox').first().fill('U+0041');
+  await expect(heading(page)).toHaveText('LATIN CAPITAL LETTER A');
+  await page.waitForTimeout(1500);
+  await expect(heading(page)).toHaveText('LATIN CAPITAL LETTER A');
+});
+test('a data failure can be retried', async ({ page }) => {
+  await page.route('**/chars/0.json', (r) => r.abort());
+  await open(page, 'A');
+  await expect(page.locator('#details')).toContainText('Could not load character data');
+  await page.unroute('**/chars/0.json');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(heading(page)).toHaveText('LATIN CAPITAL LETTER A');
+});
+
+test.describe('installed fonts', () => {
+  const installed = (page: Page) => page.getByRole('region', { name: 'Installed on this device' });
+  const stub = (page: Page, behaviour: 'fonts' | 'denied' | 'absent') =>
+    page.addInitScript((b) => {
+      const w = window as unknown as { queryLocalFonts?: unknown };
+      if (b === 'absent') { delete w.queryLocalFonts; Object.defineProperty(w, 'queryLocalFonts', { value: undefined }); return; }
+      w.queryLocalFonts = async () => {
+        if (b === 'denied') throw new DOMException('no', 'NotAllowedError');
+        const blob = async () => (await fetch('./data/font-files/dejavu-sans/9.woff2')).blob();
+        return [{ family: 'Unreadable', style: 'Regular', postscriptName: 'Unreadable', blob }];
+      };
+    }, behaviour);
+
+  test('unsupported browser', async ({ page }) => {
+    await stub(page, 'absent');
+    await open(page, 'A');
+    await expect(installed(page)).toContainText("This browser can't list installed fonts. Use Chrome or Edge on a computer.");
+  });
+  test('denied', async ({ page }) => {
+    await stub(page, 'denied');
+    await open(page, 'A');
+    await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
+    await expect(installed(page)).toContainText("Permission was denied, so installed fonts can't be listed.");
+  });
+  test('scanned', async ({ page }) => {
+    await stub(page, 'fonts');
+    await open(page, 'A');
+    await expect(installed(page)).toContainText('Your fonts are read in this browser and never uploaded.');
+    await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
+    await expect(installed(page)).toContainText('None of your installed fonts have it.');
+    await expect(installed(page)).toContainText("1 font couldn't be read.");
+  });
+});

@@ -113,21 +113,27 @@ function charactersOf(cmap: DataView): Range[] {
   return ranges;
 }
 
+const prefix = (name: string) => name.split('-', 1)[0];
+
 export async function openFace(blob: Blob, postscriptName?: string): Promise<Face> {
   const head = await read(blob, 0, 12);
   let index = 0;
-  let tables: Tables | undefined;
+  let tables: Tables;
   if (head.getUint32(0) === COLLECTION) {
     const count = head.getUint32(8);
     const offsets = await read(blob, 12, count * 4);
-    for (index = 0; index < count; index++) {
-      const candidate = await readTables(blob, offsets.getUint32(index * 4));
-      if (!postscriptName || postscriptNames(await readTable(blob, candidate, 'name')).includes(postscriptName)) {
-        tables = candidate;
-        break;
-      }
+    const faces: { tables: Tables; names: string[] }[] = [];
+    for (let i = 0; i < count; i++) {
+      const found = await readTables(blob, offsets.getUint32(i * 4));
+      faces.push({ tables: found, names: postscriptNames(await readTable(blob, found, 'name')) });
     }
-    if (!tables) throw new Error(`No face named ${postscriptName}`);
+    if (postscriptName) {
+      index = faces.findIndex((f) => f.names.includes(postscriptName));
+      // Weights of a variable font have names of their own that share only the part before the hyphen.
+      if (index === -1) index = faces.findIndex((f) => f.names.some((n) => prefix(n) === prefix(postscriptName)));
+    }
+    if (!faces[index]) throw new Error(`No face named ${postscriptName}`);
+    tables = faces[index]!.tables;
   } else {
     tables = await readTables(blob, 0);
   }

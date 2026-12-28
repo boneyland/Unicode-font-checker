@@ -56,3 +56,25 @@ export async function loadPreview(target: PreviewTarget, seq: Seq): Promise<stri
   }
   return pending;
 }
+
+let canvas: CanvasRenderingContext2D | null | undefined;
+
+/**
+ * Whether text in a loaded font comes out in color. Firefox draws some emoji with the system's color font even when a
+ * black-and-white font has them, so color from such a font means that another one was used.
+ */
+export function drawsInColor(family: string, seq: Seq): boolean {
+  canvas ??= Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d', { willReadFrequently: true });
+  if (!canvas) return false;
+  canvas.clearRect(0, 0, 64, 64);
+  canvas.font = `32px ${family}`;
+  canvas.fillText(seqToString(seq), 8, 44);
+  const { data } = canvas.getImageData(0, 0, 64, 64);
+  let colored = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b, a] = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
+    // Solid pixels only: privacy settings add slight noise to what a page can read back.
+    if (a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 60) colored++;
+  }
+  return colored > 20;
+}

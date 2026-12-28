@@ -55,6 +55,15 @@ test('a collection is searched by PostScript name', async () => {
   await expect(openFace(ttc, 'Missing')).rejects.toThrow();
 });
 
+test('a weight of a variable collection is found by the part of the name before the hyphen', async () => {
+  const head = 12 + 8;
+  const first = face(6, 'SansJP-Thin', head);
+  const second = face(12, 'SansSC-Thin', head + first.length);
+  const ttc = blob([...ascii('ttcf'), ...u32(0x10000, 2, head, head + first.length), ...first, ...second]);
+  expect((await openFace(ttc, 'SansSC-Bold')).index).toBe(1);
+  await expect(openFace(ttc, 'SansKR-Bold')).rejects.toThrow();
+});
+
 test('broken files reject', async () => {
   await expect(openFace(blob([]))).rejects.toThrow();
   await expect(openFace(blob(face(4, 'Test', 0).slice(0, 80)))).rejects.toThrow();
