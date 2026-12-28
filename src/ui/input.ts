@@ -34,14 +34,20 @@ export function renderStart(container: HTMLElement, visible: boolean) {
   );
 }
 
-export function renderRow(container: HTMLElement, seqs: Seq[], selected: Seq | null, truncated: boolean) {
+export function renderRow(container: HTMLElement, seqs: Seq[], truncated: boolean) {
   if (!seqs.length) return container.replaceChildren();
-  const current = seqs.findIndex((s) => s.join() === selected?.join());
-  const items = seqs.map((seq, i) =>
-    h('li', {}, seqLink(seq, { 'aria-label': seq.map(formatCp).join(' '), 'aria-current': i === current ? 'true' : undefined }, glyph(seq))));
+  const items = seqs.map((seq) => h('li', {}, seqLink(seq, { 'aria-label': seq.map(formatCp).join(' ') }, glyph(seq))));
   container.replaceChildren(
     h('h2', {}, 'Characters you entered'),
     h('ul', { class: 'chars' }, ...items),
     truncated ? h('p', { class: 'note' }, `Showing the first ${count(seqs.length, 'character', 'characters')}.`) : '',
   );
+}
+
+/** Highlights one character of the row, or none for -1. The row itself stays, along with its scroll position. */
+export function markCurrent(container: HTMLElement, position: number) {
+  container.querySelectorAll('.chars a').forEach((a, i) => {
+    if (i === position) a.setAttribute('aria-current', 'true');
+    else a.removeAttribute('aria-current');
+  });
 }

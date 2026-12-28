@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+const DEJAVU = readFileSync('.cache/dejavu/DejaVuSans.ttf');
 const FONT = readFileSync('public/fonts/AtkinsonHyperlegibleNext.woff2');
 
 /** Stands in for Google Fonts, so tests don't depend on the network. */
@@ -59,6 +60,24 @@ test('several characters', async ({ page }) => {
   await expect(page.locator('#row a').nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('#details')).toContainText('zhōng');
 });
+test('a repeated character can be chosen where it was clicked', async ({ page }) => {
+  await open(page, 'éaé中é');
+  const current = page.locator('#row a[aria-current]');
+  const links = page.locator('#row a');
+  for (const i of [2, 1, 4, 0]) {
+    await links.nth(i).click();
+    await expect(links.nth(i)).toHaveAttribute('aria-current', 'true');
+    await expect(current).toHaveCount(1);
+  }
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+});
+test('choosing a character far down the row keeps its place', async ({ page }) => {
+  await open(page, `${'中é'.repeat(99)}ab`);
+  await page.locator('#row a').last().click();
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER B');
+  expect(await page.locator('#row .chars').evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('#row a').last()).toHaveAttribute('aria-current', 'true');
+});
 test('text of letters also shows its characters', async ({ page }) => {
   await open(page, 'abc');
   await page.locator('#row a').nth(2).click();
@@ -80,6 +99,39 @@ test('Enter pressed before results arrive opens the first one', async ({ page })
   await open(page, 'snowman');
   await page.getByRole('textbox').first().press('Enter');
   await expect(heading(page)).toHaveText('SNOWMAN');
+});
+/** Real key presses and pastes, which fill() doesn't imitate. */
+const paste = async (page: Page, text: string) => {
+  await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('ControlOrMeta+v');
+};
+test('Back returns to each paste', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('textbox').first().focus();
+  await paste(page, 'é');
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+  await paste(page, '中');
+  await expect(heading(page)).toHaveText('CJK UNIFIED IDEOGRAPH-4E2D');
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type('snow');
+  await expect(page).toHaveURL(/#q=snow$/);
+  await page.goBack();
+  await expect(heading(page)).toHaveText('CJK UNIFIED IDEOGRAPH-4E2D');
+  await page.goBack();
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+  await page.goBack();
+  await expect(page.getByRole('textbox').first()).toHaveValue('');
+});
+test('an unchanged address adds nothing to the history', async ({ page }) => {
+  await page.goto('./');
+  const before = await page.evaluate(() => history.length);
+  await page.getByRole('textbox').first().focus();
+  await paste(page, 'é');
+  await paste(page, 'é');
+  await paste(page, 'U+00E9');
+  await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
+  expect(await page.evaluate(() => history.length)).toBe(before + 1);
 });
 test('no names match', async ({ page }) => {
   await open(page, 'zzzz');
@@ -231,6 +283,24 @@ test('a tab left open during an update asks for a reload', async ({ page }) => {
   await page.route('**/data-*/chars/13.json', (r) => r.fulfill({ status: 404 }));
   await page.getByRole('textbox').first().fill('中');
   await expect(page.locator('#details')).toContainText('This page has been updated since you opened it. Reload it to continue.');
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await page.unroute('**/data-*/chars/13.json');
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(heading(page)).toHaveText('CJK UNIFIED IDEOGRAPH-4E2D');
+});
+test('a search after an update asks for a reload', async ({ page }) => {
+  await page.route('**/search-worker*', (r) => r.fulfill({ status: 404 }));
+  await open(page, 'snowman');
+  await expect(page.locator('#results')).toContainText('This page has been updated since you opened it. Reload it to continue.');
+  await expect(page.locator('#results').getByRole('button', { name: 'Reload' })).toBeVisible();
+});
+test('a search that fails for another reason can be retried', async ({ page }) => {
+  await page.route('**/search-worker*', (r) => r.abort());
+  await open(page, 'snowman');
+  await expect(page.locator('#results')).toContainText('Could not load the search index');
+  await page.unroute('**/search-worker*');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('#results li').first()).toContainText('U+2603');
 });
 test('the flag of England is not credited to every black flag', async ({ page }) => {
   await open(page, '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}');
@@ -273,5 +343,24 @@ test.describe('installed fonts', () => {
     await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
     await expect(installed(page)).toContainText('None of your installed fonts have it.');
     await expect(installed(page)).toContainText("1 font couldn't be read.");
+  });
+  test('quick changes leave no outdated checks running', async ({ page }) => {
+    await page.route('**/installed.ttf', (r) => r.fulfill({ body: DEJAVU }));
+    await page.addInitScript(() => {
+      const w = window as unknown as { queryLocalFonts: unknown; reads: number };
+      const file = fetch('./installed.ttf').then((r) => r.blob());
+      w.reads = 0;
+      w.queryLocalFonts = async () => Array.from({ length: 40 }, (_, i) => ({
+        family: `Font ${i}`, style: 'Regular', postscriptName: `Font${i}`, blob: () => { w.reads++; return file; },
+      }));
+    });
+    await open(page, 'A');
+    await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
+    await expect(installed(page)).toContainText('40 font families can render it.');
+    await page.evaluate(() => { (window as unknown as { reads: number }).reads = 0; });
+    for (const mark of ['\u0301', '\u0302', '\u0303', '\u0308']) await page.getByRole('textbox').first().fill(`q${mark}`);
+    await expect(installed(page)).toContainText('40 font families can render it.');
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => (window as unknown as { reads: number }).reads)).toBeLessThan(80);
   });
 });

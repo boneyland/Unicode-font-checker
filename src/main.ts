@@ -8,7 +8,7 @@ import type { Subject } from './ui/counts.ts';
 import { renderDetails } from './ui/details.ts';
 import { failure, h } from './ui/dom.ts';
 import { renderLocal, renderNoFonts, renderPublic, renderPublicLoading, type LocalView } from './ui/fonts.ts';
-import { renderMessage, renderRow, renderStart } from './ui/input.ts';
+import { markCurrent, renderMessage, renderRow, renderStart } from './ui/input.ts';
 import { renderSearch } from './ui/search-results.ts';
 import { readHash, writeHash, type UrlState } from './url-state.ts';
 
@@ -19,7 +19,8 @@ const input = el('input') as HTMLInputElement;
 /** What the box holds, split into characters. */
 let entered: Seq[] = [];
 let truncated = false;
-let selected: Seq | null = null;
+/** Which of them is shown. The same character can be there twice. */
+let position = -1;
 
 /** The latest search and lookup. A slow answer to an earlier one is dropped. */
 let hits: Promise<SearchHit[]> | null = null;
@@ -106,10 +107,9 @@ async function select(seq: Seq | null, focus = false) {
   const mine = ++lookup;
   const details = el('details');
   const fonts = el('fonts');
-  selected = seq;
   subject = null;
   localCheck.abort();
-  renderRow(el('row'), entered.length > 1 || truncated ? entered : [], selected, truncated);
+  markCurrent(el('row'), position);
   fonts.replaceChildren();
   if (!seq) {
     details.replaceChildren();
@@ -137,6 +137,8 @@ async function select(seq: Seq | null, focus = false) {
   }
 }
 
+const showRow = () => renderRow(el('row'), entered.length > 1 || truncated ? entered : [], truncated);
+
 /** Reads the box and shows what is in it. Returns the state the address should hold. */
 function lookUp(text: string): UrlState | null {
   const result = parseInput(text);
@@ -144,6 +146,7 @@ function lookUp(text: string): UrlState | null {
   const { seqs, truncated: cut } = 'seqs' in result ? result : { seqs: [], truncated: false };
   entered = seqs.map((s) => s.slice(0, MAX_PARTS));
   truncated = cut;
+  showRow();
   const long = seqs.some((s) => s.length > MAX_PARTS);
   renderMessage(el('message'), {
     error: result.kind === 'error' ? result.message : undefined,
@@ -154,6 +157,7 @@ function lookUp(text: string): UrlState | null {
   runSearch(literal?.query);
   // Words are more likely a search, so wait for a choice.
   const first = literal?.query ? null : entered[0] ?? null;
+  position = first ? 0 : -1;
   void select(first);
   if (literal?.query) return { query: literal.query };
   return first && { seq: first };
@@ -164,10 +168,14 @@ function onHashChange() {
   const state = readHash(location.hash);
   if (state && 'seq' in state) {
     const seq = state.seq.slice(0, MAX_PARTS);
-    if (!entered.some((s) => s.join() === seq.join())) {
+    const isHere = (s: Seq | undefined) => s?.join() === seq.join();
+    if (!isHere(entered[position])) position = entered.findIndex(isHere);
+    if (position === -1) {
       input.value = seq.map(formatCp).join(' ');
       entered = [seq];
+      position = 0;
       truncated = false;
+      showRow();
       renderMessage(el('message'));
       renderStart(el('start'), false);
       runSearch(undefined);
@@ -190,6 +198,14 @@ input.addEventListener('input', (e) => {
     typing = true;
   }
   if (pasted) typing = false;
+});
+
+// A repeated character has the same address, so the link alone doesn't say which one was clicked.
+el('row').addEventListener('click', (e) => {
+  const link = (e.target as Element).closest('a');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  position = [...el('row').querySelectorAll('.chars a')].indexOf(link);
+  markCurrent(el('row'), position);
 });
 
 input.addEventListener('keydown', async (e) => {
