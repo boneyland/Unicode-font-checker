@@ -8,7 +8,7 @@ import type { Subject } from './ui/support.ts';
 import { renderDetails } from './ui/details.ts';
 import { failure, h } from './ui/dom.ts';
 import { renderLocal, renderNoFonts, renderPublic, renderPublicLoading, type LocalView } from './ui/fonts.ts';
-import { markCurrent, renderMessage, renderRow, renderStart } from './ui/input.ts';
+import { colorInput, markCurrent, renderMessage, renderRow, renderStart } from './ui/input.ts';
 import { renderSearch } from './ui/search-results.ts';
 import { readHash, writeHash, type UrlState } from './url-state.ts';
 
@@ -141,6 +141,7 @@ const showRow = () => renderRow(el('row'), entered.length > 1 || truncated ? ent
 
 /** Reads the box and shows what is in it. Returns the state the address should hold. */
 function lookUp(text: string): UrlState | null {
+  colorInput(input);
   const result = parseInput(text);
   const literal = result.kind === 'literal' ? result : null;
   const { seqs, truncated: cut } = 'seqs' in result ? result : { seqs: [], truncated: false };
@@ -172,6 +173,7 @@ function onHashChange() {
     if (!isHere(entered[position])) position = entered.findIndex(isHere);
     if (position === -1) {
       input.value = seq.map(formatCp).join(' ');
+      colorInput(input);
       entered = [seq];
       position = 0;
       truncated = false;
