@@ -12,20 +12,26 @@ import { preview } from 'vite';
 
 const PORT = 9333;
 const failures = [];
-const profile = mkdtempSync(join(tmpdir(), 'ff-'));
+const path = process.env.FIREFOX_PATH ?? 'firefox';
 const server = await preview({ preview: { port: 4175, strictPort: true }, logLevel: 'error' });
-const firefox = spawn(process.env.FIREFOX_PATH ?? 'firefox', ['--headless', '--no-remote', '--profile', profile, `--remote-debugging-port=${PORT}`, 'about:blank'], { stdio: 'ignore', detached: true });
+const profile = mkdtempSync(join(tmpdir(), 'ff-'));
+const firefox = spawn(path, ['--headless', '--no-remote', '--profile', profile, `--remote-debugging-port=${PORT}`, 'about:blank'], { stdio: 'ignore', detached: true });
+let problem = null;
+firefox.on('error', (e) => { problem = e.message; });
+firefox.on('exit', (code) => { if (code) problem = `it exited with code ${code}`; });
 
 async function connect() {
   for (let i = 0; i < 60; i++) {
     await sleep(500);
+    if (problem) break;
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/session`);
     const ok = await new Promise((r) => { ws.onopen = () => r(true); ws.onerror = () => r(false); });
     if (ok) return ws;
   }
-  throw new Error('Firefox did not start');
+  throw new Error(`Firefox did not start from "${path}"${problem ? `: ${problem}` : ''}. Set FIREFOX_PATH to its program file.`);
 }
 
+let failed = null;
 try {
   const ws = await connect();
   const pending = new Map();
@@ -90,7 +96,7 @@ try {
   for (const [emoji, font, want] of [
     ['👩🏽‍🚀', 'Noto Emoji', 'preview unavailable'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
     ['1️⃣', 'Noto Emoji', 'mono'], ['👩🏽‍🚀', 'GNU Unifont Upper', 'mono'], ['❤️', 'DejaVu Sans', 'mono'], ['👩🏽‍🚀', 'Noto Color Emoji', 'color'],
-    ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'],
+    ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'], ['\u1680', 'GNU Unifont', 'mono'],
   ]) {
     await type(emoji);
     await until(`document.querySelector('#font-name') ? 'listed' : ''`, 'listed');
@@ -109,10 +115,13 @@ try {
   if (process.argv[2]) writeFileSync(process.argv[2], Buffer.from(data, 'base64'));
   assert.deepEqual(failures, [], 'previews');
   console.log(`passed in Firefox ${capabilities.browserVersion}`);
+} catch (e) {
+  failed = e;
 } finally {
   try { process.kill(-firefox.pid); } catch { /* already gone */ }
   await server.close();
   await sleep(1000);
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
 }
-process.exit();
+if (failed) console.error(failed instanceof assert.AssertionError ? failed : failed.message);
+process.exit(failed ? 1 : 0);
