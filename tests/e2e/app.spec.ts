@@ -33,6 +33,8 @@ test('the top of the page links the repository and the commit it was built from'
   const repo = 'https://github.com/boneyland/Unicode-font-checker';
   const links = page.getByRole('banner').getByRole('link');
   await expect(links.first()).toHaveAttribute('href', repo);
+  await expect(links.first()).toHaveAccessibleName('GitHub repository');
+  await expect(links.first().locator('svg')).toBeVisible();
   const sha = process.env.GITHUB_SHA;
   await expect(links).toHaveCount(sha ? 2 : 1);
   if (!sha) return;
