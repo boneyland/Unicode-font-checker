@@ -76,6 +76,14 @@ export async function loadPreview(target: PreviewTarget, seq: Seq, split = false
   return pending;
 }
 
+/** Asks for text style, not color, after the first emoji: U+FE0E. */
+export function asText(seq: Seq): Seq {
+  const at = seq.findIndex((cp) => /^\p{Extended_Pictographic}$/u.test(String.fromCodePoint(cp)));
+  if (at === -1) return seq;
+  const rest = seq.slice(at + 1);
+  return [...seq.slice(0, at + 1), 0xfe0e, ...(rest[0] === 0xfe0f ? rest.slice(1) : rest)];
+}
+
 let canvas: CanvasRenderingContext2D | null | undefined;
 
 /**
@@ -92,8 +100,9 @@ export function drawsInColor(family: string, seq: Seq): boolean {
   let colored = 0;
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b, a] = [data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!];
-    // Solid pixels only: privacy settings add slight noise to what a page can read back.
-    if (a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 60) colored++;
+    // Solid pixels only, and not the slight noise that privacy settings add to what a page can read back. Light and
+    // dark skin tones are not far from gray.
+    if (a > 200 && Math.max(r, g, b) - Math.min(r, g, b) > 25) colored++;
   }
   return colored > 20;
 }

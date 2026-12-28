@@ -1,7 +1,7 @@
 import { isSequence, isVariant, requiredParts } from '../font-index.ts';
 import type { LocalFontSet } from '../local-fonts.ts';
 import { seqToString } from '../parse-input.ts';
-import { drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
+import { asText, drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
 import type { LocalMatch, PublicMatch, Seq, Support } from '../types.ts';
 import { count, summary, type Subject } from './counts.ts';
 import { h, pagedList } from './dom.ts';
@@ -42,9 +42,12 @@ async function showPreview(el: HTMLElement) {
   const { target, seq, pieces, color } = targets.get(el)!;
   try {
     const family = await loadPreview(target, seq, pieces.length > 1);
-    if (!color && pieces.some((piece) => drawsInColor(family, piece))) throw new Error('Drawn by another font');
+    const wrong = (piece: Seq) => !color && drawsInColor(family, piece);
+    // Firefox draws emoji with a skin tone in the system's color font unless the text asks for text style.
+    const shown = pieces.map((piece) => (wrong(piece) ? asText(piece) : piece));
+    if (shown.some(wrong)) throw new Error('Drawn by another font');
     el.style.fontFamily = family;
-    el.replaceChildren(...pieces.map((piece) => h('span', {}, seqToString(piece))));
+    el.replaceChildren(...shown.map((piece) => h('span', {}, seqToString(piece))));
     el.classList.toggle('split', pieces.length > 1);
     el.dataset.state = 'ready';
   } catch {

@@ -94,7 +94,7 @@ try {
     })()`);
   };
   for (const [emoji, font, want] of [
-    ['👩🏽‍🚀', 'Noto Emoji', 'preview unavailable'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
+    ['👩🏽‍🚀', 'Noto Emoji', 'mono'], ['👍🏿', 'Noto Emoji', 'mono'], ['👩🏻', 'Noto Emoji', 'mono'], ['👋🏽', 'Noto Emoji', 'mono'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
     ['1️⃣', 'Noto Emoji', 'mono'], ['👩🏽‍🚀', 'GNU Unifont Upper', 'mono'], ['❤️', 'DejaVu Sans', 'mono'], ['👩🏽‍🚀', 'Noto Color Emoji', 'color'],
     ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'], ['\u1680', 'GNU Unifont', 'mono'],
   ]) {

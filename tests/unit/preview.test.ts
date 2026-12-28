@@ -76,3 +76,12 @@ test('the same font and sequence load once', async () => {
   expect(fetched.length).toBe(1);
   expect(await loadPreview(google, [0x42])).not.toBe(a);
 });
+
+test.each([
+  ['a person with a skin tone', [0x1f469, 0x1f3fd, 0x200d, 0x1f680], [0x1f469, 0xfe0e, 0x1f3fd, 0x200d, 0x1f680]],
+  ['an emoji that already asks for color', [0x2764, 0xfe0f, 0x200d, 0x1f525], [0x2764, 0xfe0e, 0x200d, 0x1f525]],
+  ['no emoji', [0x61, 0x301], [0x61, 0x301]],
+])('%s asks for text style after the first emoji', async (_, seq, want) => {
+  const { asText } = await import('../../src/preview.ts');
+  expect(asText(seq)).toEqual(want);
+});
