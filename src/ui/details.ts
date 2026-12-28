@@ -6,13 +6,13 @@ import type { CharInfo, EmojiInfo, Seq } from '../types.ts';
 import { h, seqLink } from './dom.ts';
 import { glyph, isInvisible } from './glyph.ts';
 
-const STATUS_NOTES: Record<CharInfo['status'], string | null> = {
+const statusNote = (c: CharInfo): string | null => ({
   assigned: null,
   private: 'Private use. Its meaning and look depend entirely on the font or app that uses it.',
   surrogate: 'Half of a UTF-16 pair. It is never a character by itself.',
   noncharacter: 'Reserved for internal use. It will never be a character.',
-  unassigned: 'Not assigned to any character as of Unicode 18.0.',
-};
+  unassigned: `Not assigned to any character as of Unicode ${c.unicodeVersion}.`,
+})[c.status];
 
 type Row = [label: string, value: Node | string | null | undefined | false];
 
@@ -65,7 +65,7 @@ function charFacts(c: CharInfo): HTMLElement {
     ['Korean', c.han?.korean],
     ['Uppercase', c.upper && charLinks(c.upper)],
     ['Lowercase', c.lower && charLinks(c.lower)],
-    ['Titlecase', c.title && charLinks(c.title)],
+    ['Titlecase', c.title && c.title.join() !== c.upper?.join() && charLinks(c.title)],
     [c.decomposition?.type === 'canonical' ? 'Made of' : 'Compatible with', c.decomposition && charLinks(c.decomposition.to)],
     ['Notes', c.notes.length > 0 && h('ul', {}, ...c.notes.map((n) => h('li', {}, n)))],
     ['Related', c.related.length > 0 && charLinks(c.related)],
@@ -91,7 +91,7 @@ function partsList(chars: CharInfo[]): HTMLElement {
 export function renderDetails(container: HTMLElement, seq: Seq, chars: CharInfo[], emoji: EmojiInfo | null) {
   const single = chars.length === 1 ? chars[0]! : null;
   const title = single ? displayName(single) : emoji?.name ?? `Sequence of ${chars.length} code points`;
-  const note = single && (STATUS_NOTES[single.status] ?? (isInvisible(seq) ? 'This character is invisible.' : null));
+  const note = single && (statusNote(single) ?? (isInvisible(seq) ? 'This character is invisible.' : null));
   container.replaceChildren(
     h('div', { class: 'stage' }, glyph(seq), h('i', { class: 'baseline', 'aria-hidden': 'true' })),
     h('h2', { tabindex: '-1' }, title),

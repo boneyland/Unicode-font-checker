@@ -21,6 +21,8 @@ export interface CharInfo {
   decomposition?: { type: string; to: Seq };
   related: number[];
   notes: string[];
+  /** The version of Unicode that all of this comes from. */
+  unicodeVersion: string;
   han?: { definition?: string; mandarin?: string; cantonese?: string; japanese?: string; korean?: string };
 }
 

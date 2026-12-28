@@ -5,7 +5,7 @@ import cldr from 'cldr-annotations-full/annotations/en/annotations.json' with { 
 import cldrDerived from 'cldr-annotations-derived-full/annotationsDerived/en/annotations.json' with { type: 'json' };
 import type { CharInfo } from '../src/types.ts';
 import { seqToString } from '../src/parse-input.ts';
-import { source } from './sources.ts';
+import { source, UNICODE_VERSION } from './sources.ts';
 import {
   parseEmojiTest, parseNameAliases, parseNames, parseNamesList, parseRanges, parseSpecialCasing, parseUnicodeData, parseUnihanLine,
 } from './ucd-parse.ts';
@@ -73,7 +73,7 @@ for (const [shard, records] of shards) {
 }
 await writeFile(
   new URL('meta.json', OUT),
-  JSON.stringify({ blocks: parseRanges(await read('Blocks.txt')), shards: [...shards.keys()] }),
+  JSON.stringify({ unicode: UNICODE_VERSION.replace(/\.0$/, ''), blocks: parseRanges(await read('Blocks.txt')), shards: [...shards.keys()] }),
 );
 
 type Annotations = Record<string, { default?: string[]; tts?: string[] }>;

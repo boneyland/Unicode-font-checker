@@ -3,6 +3,7 @@ import type { CharInfo, EmojiInfo, Seq } from './types.ts';
 
 const FAILURE = 'Could not load character data';
 interface Meta {
+  unicode: string;
   blocks: [number, number, string][];
   shards: number[];
 }
@@ -24,7 +25,7 @@ const SPECIAL = {
 export async function loadChar(cp: number): Promise<CharInfo> {
   const meta = await getJson<Meta>('meta.json', FAILURE);
   const block = meta.blocks.find(([from, to]) => cp >= from && cp <= to)?.[2] ?? 'No block';
-  const base = { cp, block, aliases: [], related: [], notes: [] };
+  const base = { cp, block, aliases: [], related: [], notes: [], unicodeVersion: meta.unicode };
 
   let status = specialStatus(cp);
   const shard = cp >> 10;

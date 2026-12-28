@@ -8,7 +8,8 @@ import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const CACHE = fileURLToPath(new URL('../.cache/', import.meta.url));
-const UNICODE = 'https://www.unicode.org/Public/18.0.0';
+export const UNICODE_VERSION = '18.0.0';
+const UNICODE = `https://www.unicode.org/Public/${UNICODE_VERSION}`;
 const UNIFONT = 'https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds';
 
 /** Pinned downloads. `extract` lists what to unpack from an archive; the result is then a directory. */

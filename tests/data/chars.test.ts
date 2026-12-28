@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { loadChar, loadEmoji } from '../../src/char-data.ts';
 import { stringToSeq } from '../../src/parse-input.ts';
-import { source } from '../../scripts/sources.ts';
+import { source, UNICODE_VERSION } from '../../scripts/sources.ts';
 import { parseRanges } from '../../scripts/ucd-parse.ts';
 import { serveFiles } from './file-fetch.ts';
 
@@ -39,6 +39,10 @@ test.each([
   [0xe000, 'private'], [0x10fffd, 'private'], [0xd83d, 'surrogate'], [0xffff, 'noncharacter'], [0xfdd0, 'noncharacter'],
   [0x10ffff, 'noncharacter'], [0x0378, 'unassigned'], [0x50000, 'unassigned'],
 ])('status of %i is %s', async (cp, status) => expect(await loadChar(cp)).toMatchObject({ cp, status }));
+test('the Unicode version comes from the pinned sources', async () => {
+  expect((await loadChar(0x0378)).unicodeVersion).toBe('18.0');
+  expect(UNICODE_VERSION).toBe('18.0.0');
+});
 test('😀', async () => {
   expect(await loadEmoji([0x1f600])).toMatchObject({ name: 'grinning face', group: 'Smileys & Emotion', version: '1.0' });
   expect((await loadEmoji([0x1f600]))!.keywords.length).toBeGreaterThan(1);

@@ -182,6 +182,36 @@ test('searching for half of a surrogate pair', async ({ page }) => {
   });
   await expect(page).toHaveURL(/#q=snowman%20%EF%BF%BD$/);
 });
+test('the Ogham space mark is a visible line, not an invisible space', async ({ page }) => {
+  await open(page, 'U+1680');
+  await expect(heading(page)).toHaveText('OGHAM SPACE MARK');
+  await expect(page.locator('#details')).not.toContainText('This character is invisible.');
+  await expect(page.locator('#details .stage .hexbox')).toHaveCount(0);
+  await expect(page.locator('#details .stage .glyph')).toHaveText('\u1680', { useInnerText: false });
+  await downloads(page).getByLabel('Font name').fill('gnu unifont');
+  const preview = downloads(page).locator('.preview[data-state=ready]').first();
+  await expect(preview).toBeVisible();
+  expect(await draws(preview)).toBe(true);
+  await page.getByRole('textbox').first().fill('U+2003');
+  await expect(page.locator('#details')).toContainText('This character is invisible.');
+});
+test('search results have a heading, and their count is announced on its own', async ({ page }) => {
+  await open(page, 'snowman');
+  const results = page.locator('#results');
+  await expect(results.getByRole('heading', { level: 2 })).toHaveText('Characters named "snowman"');
+  await expect(results.getByRole('status')).toHaveText(/^\d+ characters found\.$/);
+});
+test('titlecase shows only when it differs from uppercase', async ({ page }) => {
+  await open(page, 'U+0149');
+  await expect(page.locator('#details dt', { hasText: 'Uppercase' })).toHaveCount(1);
+  await expect(page.locator('#details dt', { hasText: 'Titlecase' })).toHaveCount(0);
+  await page.getByRole('textbox').first().fill('ß');
+  await expect(page.locator('#details dt', { hasText: 'Titlecase' })).toHaveCount(1);
+});
+test('an unassigned code point names the Unicode version', async ({ page }) => {
+  await open(page, 'U+0378');
+  await expect(page.locator('#details')).toContainText('Not assigned to any character as of Unicode 18.0.');
+});
 test('copying', async ({ page }) => {
   await open(page, 'é');
   await page.getByRole('button', { name: 'Copy UTF-8' }).click();

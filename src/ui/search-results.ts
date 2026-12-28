@@ -17,7 +17,8 @@ export function renderSearch(container: HTMLElement, view: SearchView) {
   const { hits, query } = view;
   if (!hits.length) return container.replaceChildren(h('p', { role: 'status' }, `No characters named "${query}".`));
   container.replaceChildren(
-    h('h2', { role: 'status' }, `${count(hits.length, 'character', 'characters')} named "${query}"`),
+    h('h2', {}, `Characters named "${query}"`),
+    h('p', { class: 'note', role: 'status' }, `${count(hits.length, 'character', 'characters')} found.`),
     ...pagedList('hits', hits, (hit) =>
       h('li', {}, seqLink(hit.seq, {}, glyph(hit.seq), h('span', { class: 'hit-name' }, hit.name), h('code', {}, hit.seq.map(formatCp).join(' '))))),
   );
