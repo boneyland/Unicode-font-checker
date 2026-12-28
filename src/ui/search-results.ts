@@ -20,6 +20,6 @@ export function renderSearch(container: HTMLElement, view: SearchView) {
     h('h2', {}, `Characters named "${query}"`),
     h('p', { class: 'note', role: 'status' }, `${count(hits.length, 'character', 'characters')} found.`),
     ...pagedList('hits', hits, (hit) =>
-      h('li', {}, seqLink(hit.seq, {}, glyph(hit.seq), h('span', { class: 'hit-name' }, hit.name), h('code', {}, hit.seq.map(formatCp).join(' '))))),
+      h('li', {}, seqLink(hit.seq, {}, glyph(hit.seq, true), h('span', { class: 'hit-name' }, hit.name), h('code', {}, hit.seq.map(formatCp).join(' '))))),
   );
 }

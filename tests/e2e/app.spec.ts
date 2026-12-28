@@ -217,6 +217,29 @@ test('titlecase shows only when it differs from uppercase', async ({ page }) => 
 test('an unassigned code point names the Unicode version', async ({ page }) => {
   await open(page, 'U+0378');
   await expect(page.locator('#details')).toContainText('Not assigned to any character as of Unicode 18.0.');
+  await expect(page.locator('#details .stage .hexbox')).toHaveText('0378');
+});
+test('a character newer than the browser is drawn, not boxed', async ({ page }) => {
+  // No browser knows U+0378, so giving it a record makes it a character from a later version of Unicode.
+  await page.route('**/chars/0.json', async (r) => {
+    const response = await r.fetch();
+    const record = { name: 'BRAND NEW LETTER', script: 'Greek', category: 'Lo', age: '99.0' };
+    await r.fulfill({ response, json: { ...await response.json(), [0x378]: record } });
+  });
+  await open(page, 'U+0378');
+  await expect(heading(page)).toHaveText('BRAND NEW LETTER');
+  await expect(page.locator('#details .stage .glyph')).toHaveText('\u0378');
+  await expect(page.locator('#details .stage .hexbox')).toHaveCount(0);
+});
+test('a search result newer than the browser is drawn, not boxed', async ({ page }) => {
+  await page.route('**/search.txt', async (r) => {
+    const response = await r.fetch();
+    await r.fulfill({ response, body: (await response.text()).replace(/^2603\b/m, '378') });
+  });
+  await open(page, 'snowman');
+  const hit = page.locator('#results li').filter({ hasText: 'U+0378' });
+  await expect(hit.locator('.glyph')).toHaveText('\u0378');
+  await expect(hit.locator('.hexbox')).toHaveCount(0);
 });
 test('copying', async ({ page }) => {
   await open(page, 'é');

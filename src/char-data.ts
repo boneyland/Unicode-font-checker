@@ -8,7 +8,7 @@ interface Meta {
   shards: number[];
 }
 
-function specialStatus(cp: number): CharInfo['status'] | null {
+export function specialStatus(cp: number): CharInfo['status'] | null {
   if (cp >= 0xd800 && cp <= 0xdfff) return 'surrogate';
   if ((cp & 0xfffe) === 0xfffe || (cp >= 0xfdd0 && cp <= 0xfdef)) return 'noncharacter';
   if ((cp >= 0xe000 && cp <= 0xf8ff) || cp >= 0xf0000) return 'private';
