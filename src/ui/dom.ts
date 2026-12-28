@@ -30,7 +30,7 @@ export const count = (n: number, one: string, many: string) => `${n.toLocaleStri
 
 export function failure(message: string, retry: () => void): HTMLElement {
   return h('div', { class: 'failure', role: 'alert' },
-    h('p', {}, `${message}. Check your connection.`),
+    h('p', {}, message.endsWith('.') ? message : `${message}. Check your connection.`),
     h('button', { type: 'button', onclick: retry }, 'Try again'));
 }
 

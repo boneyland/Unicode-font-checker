@@ -5,7 +5,7 @@
  */
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import subsetFont from 'subset-font';
-import { parseCoverage, requiredParts, seqKey } from '../src/font-index.ts';
+import { isSequence, parseCoverage, requiredParts, seqKey } from '../src/font-index.ts';
 import { seqToString } from '../src/parse-input.ts';
 import { openShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
@@ -37,7 +37,7 @@ interface Coverage {
 const readJson = async (url: URL) => JSON.parse(await readFile(url, 'utf8'));
 const emojiSeqs: Seq[] = ((await readJson(new URL('emoji.json', OUT))) as EmojiInfo[])
   .map((e) => e.seq)
-  .filter((seq) => requiredParts(seq).length > 1);
+  .filter(isSequence);
 
 async function get(url: string): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
@@ -102,7 +102,7 @@ async function shapeEmoji(families: Family[]): Promise<Coverage['sequences']> {
   const out: Coverage['sequences'] = {};
   for (const f of families) {
     const has = covers(f.coverage);
-    if (![0x1f468, 0x1f1e6, 0x20e3].some(has)) continue;
+    if (![0x1f468, 0x1f1e6, 0x1f3f4, 0x20e3].some(has)) continue;
     const seqs = emojiSeqs.filter((seq) => requiredParts(seq).every(has));
     if (!seqs.length) continue;
     const drawsAsOne = await openShaper(await fontFile(f.family, f.variant));

@@ -1,5 +1,5 @@
 import { loadChar, loadEmoji } from './char-data.ts';
-import { publicFontsFor, requiredParts } from './font-index.ts';
+import { publicFontsFor } from './font-index.ts';
 import { localFontsSupported, scanLocalFonts, type LocalFontSet } from './local-fonts.ts';
 import { formatCp, parseInput } from './parse-input.ts';
 import { search } from './search-client.ts';
@@ -116,7 +116,7 @@ async function select(seq: Seq | null, focus = false) {
       renderNoFonts(fonts);
       return;
     }
-    subject = { seq, isSequence: requiredParts(seq).length > 1, isEmoji: emoji !== null };
+    subject = { seq, isEmoji: emoji !== null };
     const local = h('section', { id: 'local', 'aria-labelledby': 'local-title' });
     const online = h('section', { 'aria-labelledby': 'public-title' });
     fonts.replaceChildren(local, online);

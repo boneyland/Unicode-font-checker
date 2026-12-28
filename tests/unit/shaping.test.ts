@@ -9,6 +9,7 @@ test.each([
   ['e + acute', [0x65, 0x301], true],
   ['q + acute, a mark over a base', [0x71, 0x301], true],
   ['heart + variation selector', [0x2764, 0xfe0f], true],
+  ['tags the font ignores', [0x2764, 0xe0067, 0xe007f], false],
   ['two letters', [0x41, 0x42], false],
   ['a missing part', [0x41, 0x4e2d], false],
   ['parts joined by ZWJ that do not combine', [0x41, 0x200d, 0x42], false],

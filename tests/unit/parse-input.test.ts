@@ -79,6 +79,12 @@ describe('literal input', () => {
   });
 });
 
+test('long runs of whitespace inside text are handled quickly', () => {
+  const start = performance.now();
+  parseInput(`a${'\t'.repeat(50_000)}b`);
+  expect(performance.now() - start).toBeLessThan(200);
+});
+
 test('splitGraphemes reports truncation only when something was cut', () => {
   expect(splitGraphemes('abc', 3)).toEqual({ seqs: [[0x61], [0x62], [0x63]], truncated: false });
   expect(splitGraphemes('abcd', 3).truncated).toBe(true);

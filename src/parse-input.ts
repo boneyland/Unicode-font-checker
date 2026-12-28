@@ -61,8 +61,13 @@ function codepoints(cps: number[]): ParseResult {
 }
 
 function trimInput(text: string): string {
-  const trimmed = text.replace(/^[ \t\r\n]+/, '').replace(/[ \t\r\n]+$/, '');
-  if (trimmed) return trimmed;
+  // Loops rather than a regular expression, which is very slow on long runs of whitespace inside the text.
+  const isSpace = (i: number) => ' \t\r\n'.includes(text[i]!);
+  let start = 0;
+  let end = text.length;
+  while (start < end && isSpace(start)) start++;
+  while (end > start && isSpace(end - 1)) end--;
+  if (start < end) return text.slice(start, end);
   return text.replace(/[\r\n]/g, '') || text;
 }
 

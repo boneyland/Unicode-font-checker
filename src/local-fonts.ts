@@ -1,9 +1,7 @@
-import { requiredParts } from './font-index.ts';
+import { isSequence, isVariant, requiredParts } from './font-index.ts';
 import { openFace, type Face } from './sfnt.ts';
 import { drawsAsOne } from './shaping.ts';
-import type { LocalMatch, Seq } from './types.ts';
-
-const MAX_SHAPED_BYTES = 40 * 1024 * 1024;
+import type { LocalMatch, Seq, Support } from './types.ts';
 
 interface FontData {
   family: string;
@@ -47,12 +45,13 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
   }
   faces.sort((a, b) => a.data.family.localeCompare(b.data.family) || a.data.style.localeCompare(b.data.style));
 
-  async function shapes({ data, face }: (typeof faces)[number], seq: Seq): Promise<boolean> {
+  async function supportOf({ data, face }: (typeof faces)[number], seq: Seq): Promise<Support> {
+    if (isVariant(seq)) return 'unchecked';
+    if (!isSequence(seq)) return 'single';
     try {
-      const blob = await data.blob();
-      return blob.size <= MAX_SHAPED_BYTES && (await drawsAsOne(await blob.arrayBuffer(), seq, face.index));
+      return (await drawsAsOne(await face.shapingFont(await data.blob()), seq)) ? 'single' : 'pieces';
     } catch {
-      return false;
+      return 'unchecked';
     }
   }
 
@@ -70,9 +69,8 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
           continue;
         }
         // Styles of a family share their sequences, so shaping one is enough.
-        const single = parts.length === 1 || (await shapes(item, seq));
         families.set(item.data.family, {
-          family: item.data.family, styles: [style], color: item.face.color, support: single ? 'single' : 'pieces',
+          family: item.data.family, styles: [style], color: item.face.color, support: await supportOf(item, seq),
         });
       }
       return [...families.values()];

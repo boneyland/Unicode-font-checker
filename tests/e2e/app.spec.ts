@@ -192,6 +192,23 @@ test('a data failure can be retried', async ({ page }) => {
   await expect(heading(page)).toHaveText('LATIN CAPITAL LETTER A');
 });
 
+test('a tab left open during an update asks for a reload', async ({ page }) => {
+  await open(page, 'A');
+  await expect(heading(page)).toHaveText('LATIN CAPITAL LETTER A');
+  await page.route('**/data-*/chars/13.json', (r) => r.fulfill({ status: 404 }));
+  await page.getByRole('textbox').first().fill('中');
+  await expect(page.locator('#details')).toContainText('This page has been updated since you opened it. Reload it to continue.');
+});
+test('the flag of England is not credited to every black flag', async ({ page }) => {
+  await open(page, '\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}');
+  await expect(downloads(page).getByRole('listitem').filter({ hasText: 'Noto Color Emoji' })).toContainText('Draws it as one image');
+  await expect(downloads(page).getByRole('listitem').filter({ hasText: 'GNU Unifont Upper' })).toContainText('Has the pieces only');
+});
+test('a kanji with a variant selector still lists fonts', async ({ page }) => {
+  await open(page, '\u845B\u{E0100}');
+  await expect(downloads(page).getByRole('listitem').first()).toContainText('Has the base character. This variant was not checked.');
+});
+
 test.describe('installed fonts', () => {
   const installed = (page: Page) => page.getByRole('region', { name: 'Installed on this device' });
   const stub = (page: Page, behaviour: 'fonts' | 'denied' | 'absent') =>

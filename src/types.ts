@@ -48,8 +48,8 @@ export interface PublicFont {
   slices?: number[];
 }
 
-/** 'single' means the font draws the whole sequence as one image. */
-export type Support = 'single' | 'pieces';
+/** 'single': draws the sequence as one image. 'pieces': has its parts but doesn't. 'unchecked': has its parts, and that is all we know. */
+export type Support = 'single' | 'pieces' | 'unchecked';
 
 export interface PublicMatch {
   font: PublicFont;

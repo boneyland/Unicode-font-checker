@@ -27,6 +27,15 @@ test.each(['👩🏽‍🚀', '🇲🇾', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧�
 test('Unifont has only the pieces of a flag', async () => {
   expect((await matches('🇲🇾')).get('GNU Unifont Upper')?.support).toBe('pieces');
 });
+test('a font with a black flag does not draw England', async () => {
+  const m = await matches('\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}');
+  expect(m.get('GNU Unifont Upper')?.support).toBe('pieces');
+  expect(m.get('Noto Color Emoji')?.support).toBe('single');
+});
+test('selectors and non-joiners do not hide fonts', async () => {
+  expect([...(await matches('\u845B\u{E0100}')).keys()]).toEqual([...(await matches('\u845B')).keys()]);
+  expect([...(await matches('\u06CC\u200C')).keys()]).toEqual([...(await matches('\u06CC')).keys()]);
+});
 test('A', async () => expect((await matches('A')).has('Roboto')).toBe(true));
 test('中', async () => {
   const m = await matches('中');

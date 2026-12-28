@@ -20,16 +20,26 @@ export function parseCoverage(ranges: string): [number, number][] {
   });
 }
 
-/** Joiners, variation selectors and tags shape a sequence but have no glyph a font must supply. */
-function isJoining(cp: number): boolean {
-  return cp === 0x200d || cp === 0xfe0e || cp === 0xfe0f || (cp >= 0xe0020 && cp <= 0xe007f);
-}
+const isTag = (cp: number) => cp >= 0xe0020 && cp <= 0xe007f;
+const isEmojiSelector = (cp: number) => cp === 0xfe0e || cp === 0xfe0f;
+/** Asks for one particular shape of the character before it. */
+const isVariantSelector = (cp: number) =>
+  (cp >= 0xfe00 && cp <= 0xfe0d) || (cp >= 0xe0100 && cp <= 0xe01ef) || (cp >= 0x180b && cp <= 0x180d) || cp === 0x180f;
+/** These shape the characters around them, and fonts work without having a glyph for them. */
+const needsNoGlyph = (cp: number) =>
+  cp === 0x200c || cp === 0x200d || isTag(cp) || isEmojiSelector(cp) || isVariantSelector(cp);
 
 /** The code points a font must cover to render the sequence. */
 export function requiredParts(seq: Seq): Seq {
-  const parts = seq.filter((cp) => !isJoining(cp));
+  const parts = seq.filter((cp) => !needsNoGlyph(cp));
   return parts.length ? parts : seq;
 }
+
+/** Whether a font could have every part and still not draw the whole, as with flags and joined emoji. */
+export const isSequence = (seq: Seq) => requiredParts(seq).length > 1 || (seq.length > 1 && seq.some(isTag));
+
+/** Whether this is one character with a selector for a particular shape, such as a Japanese name kanji. */
+export const isVariant = (seq: Seq) => seq.length > 1 && !isSequence(seq) && seq.some(isVariantSelector);
 
 const expand = (set: string) => parseCoverage(set).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
 
@@ -52,8 +62,9 @@ export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
   const ids = first.filter((id) => others.every((set) => set.has(id)));
   if (!ids.length) return [];
   const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  if (isVariant(seq)) return ids.map((id) => ({ font: fonts[id]!, support: 'unchecked' }));
   let single: Set<number> | null = null;
-  if (seq.length > 1 && parts.length > 1) {
+  if (isSequence(seq)) {
     const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];
     single = new Set(set ? expand(set) : []);
   }

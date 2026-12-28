@@ -1,4 +1,4 @@
-import { requiredParts } from '../font-index.ts';
+import { isSequence, isVariant, requiredParts } from '../font-index.ts';
 import type { LocalFontSet } from '../local-fonts.ts';
 import { seqToString } from '../parse-input.ts';
 import { drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
@@ -12,16 +12,16 @@ export type LocalView =
 
 export interface Subject {
   seq: Seq;
-  /** More than one part that a font must supply. */
-  isSequence: boolean;
   isEmoji: boolean;
 }
 
 function supportLabel(support: Support, s: Subject): string | null {
-  if (!s.isSequence) return null;
+  if (isVariant(s.seq)) return 'Has the base character. This variant was not checked.';
+  if (!isSequence(s.seq)) return null;
   if (support === 'single') return 'Draws it as one image';
   // Scripts such as Devanagari are drawn correctly with several glyphs, so this is only a shortfall for emoji.
-  return s.isEmoji ? 'Has the pieces only' : 'Has all the characters';
+  if (!s.isEmoji) return 'Has all the characters';
+  return support === 'pieces' ? 'Has the pieces only' : 'Has the pieces. Could not check if it combines them.';
 }
 
 /**
@@ -30,7 +30,7 @@ function supportLabel(support: Support, s: Subject): string | null {
  */
 function previewPieces(s: Subject, support: Support, color: boolean): Seq[] {
   const parts = requiredParts(s.seq);
-  if (!s.isSequence) return [parts];
+  if (!isSequence(s.seq)) return [parts];
   if (s.isEmoji && support === 'pieces') return parts.map((cp) => [cp]);
   // U+FE0F asks for a color emoji, which would send the browser to another font.
   return [color ? s.seq : s.seq.filter((cp) => cp !== 0xfe0f)];
@@ -127,7 +127,7 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
     container.replaceChildren(title, h('p', {}, 'No font in this index has it. The index covers Google Fonts, GNU Unifont and DejaVu Sans.'));
     return;
   }
-  const ordered = [...matches.filter((m) => m.support === 'single'), ...matches.filter((m) => m.support === 'pieces')];
+  const ordered = [...matches.filter((m) => m.support === 'single'), ...matches.filter((m) => m.support !== 'single')];
   const categories = [...new Set(matches.map((m) => m.font.category))].sort();
   const name = h('input', { type: 'search', id: 'font-name', oninput: () => update() });
   const category = h('select', { id: 'font-category', onchange: () => update() },

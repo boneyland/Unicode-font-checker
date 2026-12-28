@@ -41,16 +41,33 @@ test('sequences are shaped', async () => {
   expect(await set.match([0x41, 0x4e2d])).toEqual([]);
 });
 
-test('files over 40 MB are not shaped', async () => {
-  const blob = vi.fn(async () => dejavu);
-  install([{ ...font('Big', 'Regular'), blob }]);
+test('a font with a huge picture table is still shaped', async () => {
+  // Emoji fonts can pass 180 MB, nearly all of it pictures that shaping never reads.
+  const bytes = new Uint8Array(await dejavu.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const tag = (i: number) => String.fromCharCode(...bytes.subarray(12 + i * 16, 16 + i * 16));
+  const glyf = Array.from({ length: view.getUint16(4) }, (_, i) => i).find((i) => tag(i) === 'glyf')!;
+  const huge = 100 * 1024 * 1024;
+  view.setUint32(12 + glyf * 16 + 12, huge);
+  const big = new Blob([bytes]);
+  Object.defineProperty(big, 'size', { value: bytes.length + huge });
+  install([font('Big', 'Regular', big)]);
   const set = await scanLocalFonts(() => {});
-  Object.defineProperty(dejavu, 'size', { value: 41 * 1024 * 1024, configurable: true });
-  try {
-    expect((await set.match([0x65, 0x301]))[0]?.support).toBe('pieces');
-  } finally {
-    delete (dejavu as { size?: number }).size;
-  }
+  expect((await set.match([0x65, 0x301]))[0]?.support).toBe('single');
+});
+
+test('a font that can no longer be read is unchecked, not judged', async () => {
+  const blob = vi.fn(async () => dejavu);
+  install([{ ...font('Gone', 'Regular'), blob }]);
+  const set = await scanLocalFonts(() => {});
+  blob.mockRejectedValue(new Error('removed'));
+  expect((await set.match([0x65, 0x301]))[0]?.support).toBe('unchecked');
+});
+
+test('variants are unchecked', async () => {
+  install([font('Alpha', 'Regular')]);
+  const set = await scanLocalFonts(() => {});
+  expect((await set.match([0x2264, 0xfe00]))[0]?.support).toBe('unchecked');
 });
 
 test.each([

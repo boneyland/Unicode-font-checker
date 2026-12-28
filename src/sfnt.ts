@@ -3,11 +3,18 @@ export interface Face {
   index: number;
   color: boolean;
   has(cp: number): boolean;
+  /** A small font with only what shaping text needs. Pictures and outlines can take 100 MB or more. */
+  shapingFont(blob: Blob): Promise<ArrayBuffer>;
 }
 
 const COLOR_TABLES = ['COLR', 'CBDT', 'sbix', 'SVG '];
+const SHAPING_TABLES = [
+  'GDEF', 'GPOS', 'GSUB', 'OS/2', 'cmap', 'feat', 'head', 'hhea', 'hmtx', 'kern', 'kerx', 'maxp', 'morx', 'mort', 'trak',
+];
 const SIGNATURES = [0x00010000, 0x4f54544f /* OTTO */, 0x74727565 /* true */];
 const COLLECTION = 0x74746366; /* ttcf */
+
+const MAX_SHAPING_BYTES = 40 * 1024 * 1024;
 
 type Tables = Map<string, { offset: number; length: number }>;
 
@@ -50,6 +57,27 @@ function postscriptNames(name: DataView): string[] {
     out.push(text);
   }
   return out;
+}
+
+async function shapingFont(blob: Blob, tables: Tables): Promise<ArrayBuffer> {
+  const kept = [...tables].filter(([tag]) => SHAPING_TABLES.includes(tag)).sort(([a], [b]) => (a < b ? -1 : 1));
+  const aligned = (n: number) => (n + 3) & ~3;
+  const size = kept.reduce((sum, [, t]) => sum + aligned(t.length), 12 + kept.length * 16);
+  if (size > MAX_SHAPING_BYTES) throw new Error('Font too large to shape');
+  const bytes = new Uint8Array(size);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(0, 0x00010000);
+  view.setUint16(4, kept.length);
+  let at = 12 + kept.length * 16;
+  for (const [i, [tag, t]] of kept.entries()) {
+    const entry = 12 + i * 16;
+    for (let j = 0; j < 4; j++) bytes[entry + j] = tag.charCodeAt(j);
+    view.setUint32(entry + 8, at);
+    view.setUint32(entry + 12, t.length);
+    bytes.set(new Uint8Array((await read(blob, t.offset, t.length)).buffer), at);
+    at += aligned(t.length);
+  }
+  return bytes.buffer;
 }
 
 type Range = [from: number, to: number];
@@ -142,6 +170,7 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
   return {
     index,
     color: COLOR_TABLES.some((t) => tables.has(t)),
+    shapingFont: (source) => shapingFont(source, tables),
     has(cp) {
       let lo = 0;
       let hi = ranges.length - 1;

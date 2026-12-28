@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { buildShards, toRanges, variantFor } from '../../scripts/font-shards.ts';
-import { parseCoverage, publicFontsFor } from '../../src/font-index.ts';
+import { isSequence, isVariant, parseCoverage, publicFontsFor, requiredParts } from '../../src/font-index.ts';
 import type { PublicFont } from '../../src/types.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -44,8 +44,22 @@ test('publicFontsFor', async () => {
   expect(await list([0x2764, 0xfe0f])).toEqual(['Heart:single', 'Both:single']);
   expect(await list([0x1f469, 0x200d, 0x1f680])).toEqual(['Both:single']);
   expect(await list([0x1f469, 0x2764])).toEqual(['Both:pieces']);
+  expect(await list([0x1f469, 0xfe00])).toEqual(['Woman:unchecked', 'Both:unchecked']);
+  expect(await list([0x1f469, 0x200c])).toEqual(['Woman:single', 'Both:single']);
+  expect(await list([0x1f469, 0xe0067, 0xe007f])).toEqual(['Woman:pieces', 'Both:pieces']);
   expect(await list([0x200d])).toEqual([]);
   expect(await list([0x50000])).toEqual([]);
+});
+
+test('selectors, joiners and tags need no glyph', () => {
+  for (const cp of [0x200c, 0x200d, 0xfe00, 0xfe0f, 0xe0100, 0xe01ef, 0x180b, 0x180f, 0xe0067]) {
+    expect(requiredParts([0x41, cp])).toEqual([0x41]);
+    expect(requiredParts([cp])).toEqual([cp]);
+  }
+});
+test('kinds of sequence', () => {
+  expect([[0x41], [0x2764, 0xfe0f], [0x1f3f4, 0xe0067, 0xe007f], [0x65, 0x301]].map(isSequence)).toEqual([false, false, true, true]);
+  expect([[0x41], [0x2764, 0xfe0f], [0x845b, 0xe0100], [0x2268, 0xfe00]].map(isVariant)).toEqual([false, false, true, true]);
 });
 
 test.each([
