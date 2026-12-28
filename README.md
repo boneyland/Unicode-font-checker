@@ -43,6 +43,8 @@ To move to a new Unicode version, change the URLs in `scripts/sources.ts`, delet
 
 ## Deploy
 
+Pull requests are built and tested, in Chrome and Firefox too, but not deployed.
+
 Pushing to `main` builds, tests and deploys to GitHub Pages. This needs a one-time setting: under Settings → Pages → Build and deployment, set Source to "GitHub Actions". If the first deploy ran before that and failed, run it again from the Actions tab.
 
 The font index refreshes monthly. GitHub pauses scheduled workflows in public repositories after 60 days without activity; the site stays up, and you can turn the workflow back on from the Actions tab.
