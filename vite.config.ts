@@ -22,13 +22,21 @@ const versionedData = (dir: string): Plugin => ({
   writeBundle: { sequential: true, order: 'post', handler: (options) => renameSync(join(options.dir!, 'data'), join(options.dir!, dir)) },
 });
 
+/** Links the commit that the page was built from. Only GitHub Actions sets GITHUB_SHA, so a local build shows none. */
+const commitLink = (sha = process.env.GITHUB_SHA): Plugin => ({
+  name: 'commit-link',
+  transformIndexHtml: (html) => html.replace('<!-- commit -->', sha
+    ? `<a href="https://github.com/boneyland/Unicode-font-checker/commit/${sha}" aria-label="Deployed commit ${sha.slice(0, 7)}"><code>${sha.slice(0, 7)}</code></a>`
+    : ''),
+});
+
 export default defineConfig(({ command }) => {
   const dir = command === 'build' ? dataDir() : null;
   return {
     base: './',
     build: { target: 'es2022' },
     define: dir ? { __DATA_DIR__: JSON.stringify(dir) } : {},
-    plugins: dir ? [versionedData(dir)] : [],
+    plugins: [commitLink(), ...(dir ? [versionedData(dir)] : [])],
     worker: { format: 'es' },
     test: { include: ['tests/{unit,data}/**/*.test.ts'], testTimeout: 60_000 },
   };

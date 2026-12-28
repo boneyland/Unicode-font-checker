@@ -28,6 +28,17 @@ const open = async (page: Page, text: string) => {
 const heading = (page: Page) => page.locator('#details h2');
 const downloads = (page: Page) => page.getByRole('region', { name: 'Available to download' });
 
+test('the top of the page links the repository and the commit it was built from', async ({ page }) => {
+  await page.goto('./');
+  const repo = 'https://github.com/boneyland/Unicode-font-checker';
+  const links = page.getByRole('banner').getByRole('link');
+  await expect(links.first()).toHaveAttribute('href', repo);
+  const sha = process.env.GITHUB_SHA;
+  await expect(links).toHaveCount(sha ? 2 : 1);
+  if (!sha) return;
+  await expect(links.nth(1)).toHaveText(sha.slice(0, 7));
+  await expect(links.nth(1)).toHaveAttribute('href', `${repo}/commit/${sha}`);
+});
 test('a pasted character', async ({ page }) => {
   await open(page, 'é');
   await expect(heading(page)).toHaveText('LATIN SMALL LETTER E WITH ACUTE');
