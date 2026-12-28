@@ -25,8 +25,8 @@ export async function openShaper(data: ArrayBuffer): Promise<(seq: Seq) => boole
       const plain = glyphsOf(seq.filter((cp) => !isTag(cp)));
       if (plain.map((g) => g.codepoint).join() === glyphs.map((g) => g.codepoint).join()) return false;
     }
-    // Marks are placed over the glyph before them, so they take no width of their own.
-    return glyphs.slice(1).every((g) => g.xAdvance === 0);
+    // Marks are placed over a letter, so they take no width of their own. In right-to-left text they come before it.
+    return glyphs.filter((g) => g.xAdvance !== 0).length <= 1;
   };
 }
 
