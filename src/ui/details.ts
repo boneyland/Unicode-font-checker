@@ -1,5 +1,5 @@
 import { CATEGORIES } from '../categories.ts';
-import { displayName } from '../char-data.ts';
+import { displayName, specialStatus } from '../char-data.ts';
 import { encodings } from '../encodings.ts';
 import { formatCp, seqToString } from '../parse-input.ts';
 import type { CharInfo, EmojiInfo, Seq } from '../types.ts';
@@ -21,8 +21,9 @@ function facts(rows: Row[]): HTMLElement {
     h('div', {}, h('dt', {}, label), h('dd', {}, value))));
 }
 
+/** Links to characters that our data refers to. They are all assigned, except the noncharacter U+FFFE. */
 function charLinks(cps: number[]): HTMLElement {
-  return h('span', { class: 'links' }, ...cps.map((cp) => seqLink([cp], {}, glyph([cp]), h('code', {}, formatCp(cp)))));
+  return h('span', { class: 'links' }, ...cps.map((cp) => seqLink([cp], {}, glyph([cp], !specialStatus(cp)), h('code', {}, formatCp(cp)))));
 }
 
 function copyButton(label: string, value: string, idle = 'Copy'): HTMLElement {
@@ -85,7 +86,7 @@ function partsList(chars: CharInfo[]): HTMLElement {
   return h('section', { 'aria-labelledby': 'parts-title' },
     h('h3', { id: 'parts-title' }, 'Its parts'),
     h('ol', { class: 'hits' }, ...chars.map((c) =>
-      h('li', {}, seqLink([c.cp], {}, glyph([c.cp]), h('span', { class: 'hit-name' }, displayName(c)), h('code', {}, formatCp(c.cp)))))));
+      h('li', {}, seqLink([c.cp], {}, glyph([c.cp], c.status === 'assigned'), h('span', { class: 'hit-name' }, displayName(c)), h('code', {}, formatCp(c.cp)))))));
 }
 
 export function renderDetails(container: HTMLElement, seq: Seq, chars: CharInfo[], emoji: EmojiInfo | null) {
@@ -95,7 +96,7 @@ export function renderDetails(container: HTMLElement, seq: Seq, chars: CharInfo[
   const codePoints = seq.map(formatCp).join(' ');
   const whole = single ? 'character' : 'sequence';
   container.replaceChildren(
-    h('div', { class: 'stage' }, glyph(seq), h('i', { class: 'baseline', 'aria-hidden': 'true' })),
+    h('div', { class: 'stage' }, glyph(seq, single ? single.status === 'assigned' : undefined), h('i', { class: 'baseline', 'aria-hidden': 'true' })),
     h('h2', { tabindex: '-1' }, title),
     h('p', { class: 'code-points' },
       h('code', {}, codePoints),

@@ -4,7 +4,8 @@ import type { Seq } from '../types.ts';
 import { h, hexBox } from './dom.ts';
 
 /** U+1680, the Ogham space mark, is the one space that most fonts draw: as a line. */
-const HAS_NO_SHAPE = /^(?!\u1680)[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cs}\p{Cn}\p{Co}\p{Z}]$/u;
+const HAS_NO_SHAPE = /^(?!\u1680)[\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cs}\p{Co}\p{Z}]$/u;
+const UNASSIGNED = /^\p{Cn}$/u;
 const MARK = /^\p{M}$/u;
 const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\ufe0f]/u;
 
@@ -12,10 +13,13 @@ const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\ufe0f]/u;
 export const isInColor = (seq: Seq) =>
   EMOJI.test(seqToString(seq)) && hasOwnColors(getComputedStyle(document.body).fontFamily, seq);
 
-/** The character, or its code point in a box when there is nothing to see. */
-export function glyph(seq: Seq): HTMLElement {
+/**
+ * The character, or its code point in a box when there is nothing to see. Browsers can be a version of Unicode behind
+ * our data, so say whether the character is assigned where that is known.
+ */
+export function glyph(seq: Seq, assigned?: boolean): HTMLElement {
   const text = seqToString(seq);
-  if (seq.length === 1 && HAS_NO_SHAPE.test(text)) return hexBox(seq[0]!);
+  if (seq.length === 1 && (HAS_NO_SHAPE.test(text) || !(assigned ?? !UNASSIGNED.test(text)))) return hexBox(seq[0]!);
   return h('span', { class: isInColor(seq) ? 'glyph in-color' : 'glyph', dir: 'auto' }, seq.length === 1 && MARK.test(text) ? `\u25cc${text}` : text);
 }
 
