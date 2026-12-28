@@ -1,0 +1,28 @@
+{
+  "name": "unicode-font-checker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "data": "tsx scripts/build-chars.ts && tsx scripts/build-search.ts && tsx scripts/build-fonts.ts --offline",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run tests/unit",
+    "test:data": "vitest run tests/data",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.66",
+    "@types/node": "^22.20.8",
+    "cldr-annotations-derived-full": "~49.1",
+    "cldr-annotations-full": "~49.1",
+    "tsx": "~4.23",
+    "typescript": "~7.1",
+    "vite": "~8.4",
+    "vitest": "~5.1"
+  },
+  "dependencies": {
+    "harfbuzzjs": "~1.6"
+  }
+}
