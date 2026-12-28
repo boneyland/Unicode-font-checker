@@ -368,7 +368,7 @@ test.describe('installed fonts', () => {
   test('unsupported browser', async ({ page }) => {
     await stub(page, 'absent');
     await open(page, 'A');
-    await expect(installed(page)).toContainText("This browser can't list installed fonts. Use Chrome or Edge on a computer.");
+    await expect(installed(page)).toContainText("This browser can't list installed fonts. Most Chromium-based browsers on a computer can.");
   });
   test('denied', async ({ page }) => {
     await stub(page, 'denied');

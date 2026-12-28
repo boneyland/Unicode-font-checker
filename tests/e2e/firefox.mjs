@@ -63,7 +63,7 @@ try {
   await send('browsingContext.navigate', { context, url: 'http://localhost:4175/', wait: 'complete' });
   await type('é');
   await until(text('#details h2'), 'LATIN SMALL LETTER E WITH ACUTE');
-  await until(text('#local'), "This browser can't list installed fonts. Use Chrome or Edge on a computer.");
+  await until(text('#local'), "This browser can't list installed fonts. Most Chromium-based browsers on a computer can.");
   await type('snowman');
   await until(text('#results li'), 'U+2603');
   await run(`document.querySelector('#input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);

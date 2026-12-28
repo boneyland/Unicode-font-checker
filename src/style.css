@@ -13,13 +13,13 @@
 
 :root {
   color-scheme: light dark;
-  --page: light-dark(#e9ebf5, #161a3a);
-  --sheet: light-dark(#ffffff, #20254d);
-  --ink: light-dark(#1b1f4b, #e8eafb);
-  --soft: light-dark(#555b8a, #aab1dd);
-  --guide: light-dark(#b9c0e2, #434b86);
+  --page: light-dark(#e9ebf5, #111111);
+  --sheet: light-dark(#ffffff, #242424);
+  --ink: light-dark(#1b1f4b, #ececec);
+  --soft: light-dark(#555b8a, #b4b4b4);
+  --guide: light-dark(#b9c0e2, #555555);
   --mark: light-dark(#b3125f, #ff8cc0);
-  --on-mark: light-dark(#ffffff, #161a3a);
+  --on-mark: light-dark(#ffffff, #181818);
   --ui: 'Hyperlegible', system-ui, sans-serif;
   --code: 'Hyperlegible Mono', ui-monospace, monospace;
 }

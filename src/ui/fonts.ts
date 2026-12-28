@@ -60,7 +60,7 @@ function localBody(s: Subject, view: LocalView, scan: () => void): (Node | strin
   const button = (label: string) => h('button', { type: 'button', class: 'main', onclick: scan }, label);
   switch (view.state) {
     case 'unsupported':
-      return [say("This browser can't list installed fonts. Use Chrome or Edge on a computer.")];
+      return [say("This browser can't list installed fonts. Most Chromium-based browsers on a computer can.")];
     case 'denied':
       return [
         say("Permission was denied, so installed fonts can't be listed."),
