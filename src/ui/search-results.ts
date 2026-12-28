@@ -1,6 +1,7 @@
 import { formatCp } from '../parse-input.ts';
 import type { SearchHit } from '../types.ts';
-import { count, failure, h, pagedList, seqLink } from './dom.ts';
+import { count } from './counts.ts';
+import { failure, h, pagedList, seqLink } from './dom.ts';
 import { glyph } from './glyph.ts';
 
 export type SearchView =

@@ -3,17 +3,13 @@ import type { LocalFontSet } from '../local-fonts.ts';
 import { seqToString } from '../parse-input.ts';
 import { drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
 import type { LocalMatch, PublicMatch, Seq, Support } from '../types.ts';
-import { count, h, pagedList } from './dom.ts';
+import { count, summary, type Subject } from './counts.ts';
+import { h, pagedList } from './dom.ts';
 
 export type LocalView =
   | { state: 'unsupported' | 'denied' | 'failed' | 'idle' }
   | { state: 'scanning'; done: number; total: number }
   | { state: 'ready'; set: LocalFontSet; matches: LocalMatch[] | null };
-
-export interface Subject {
-  seq: Seq;
-  isEmoji: boolean;
-}
 
 function supportLabel(support: Support, s: Subject): string | null {
   if (isVariant(s.seq)) return 'Has the base character. This variant was not checked.';
@@ -101,7 +97,7 @@ function localBody(s: Subject, view: LocalView, scan: () => void): (Node | strin
       if (!matches) return [say('Checking your fonts…')];
       const plain = (m: LocalMatch) => m.styles.find((f) => /^(regular|book|roman|normal)$/i.test(f.name)) ?? m.styles[0]!;
       return [
-        say(matches.length ? `${count(matches.length, 'font family', 'font families')} can render it.` : 'None of your installed fonts have it.'),
+        say(matches.length ? summary(matches, s, 'font family', 'font families') : 'None of your installed fonts have it.'),
         ...pagedList('fonts', matches, (m) =>
           fontRow(plain(m), s, m.family, m.support, m.color, [m.styles.map((f) => f.name).join(', ')])),
         set.skipped ? h('p', { class: 'note' }, `${count(set.skipped, 'font', 'fonts')} couldn't be read.`) : '',
@@ -136,7 +132,7 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
     const wanted = name.value.trim().toLowerCase();
     const found = ordered.filter(({ font }) =>
       font.family.toLowerCase().includes(wanted) && (!category.value || font.category === category.value));
-    status.textContent = found.length ? `${count(found.length, 'font', 'fonts')} can render it.` : 'No fonts match this filter.';
+    status.textContent = found.length ? summary(found, s, 'font', 'fonts') : 'No fonts match this filter.';
     list.replaceChildren(...pagedList('fonts', found, ({ font, support }) => fontRow(
       font, s, h('a', { href: font.url, target: '_blank', rel: 'noopener' }, font.family), support, font.color,
       [font.category, font.license],

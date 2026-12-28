@@ -26,8 +26,6 @@ export function hexBox(cp: number): HTMLElement {
 
 export const seqLink = (seq: Seq, props: Props, ...children: Child[]) => h('a', { href: writeHash({ seq }), ...props }, ...children);
 
-export const count = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
-
 export function failure(message: string, retry: () => void): HTMLElement {
   return h('div', { class: 'failure', role: 'alert' },
     h('p', {}, message.endsWith('.') ? message : `${message}. Check your connection.`),
