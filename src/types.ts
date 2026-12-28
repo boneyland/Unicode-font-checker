@@ -41,7 +41,11 @@ export interface PublicFont {
   license: string;
   source: 'google' | 'self';
   url: string;
+  /** Google fonts without a regular style: css2 axis spec such as wght@300. */
+  variant?: string;
+  /** Self-hosted fonts: path with {shard}, one file per 1,024 code points. */
   file?: string;
+  slices?: number[];
 }
 
 /** 'single' means the font draws the whole sequence as one image. */

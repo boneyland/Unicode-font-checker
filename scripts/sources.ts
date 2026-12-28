@@ -9,12 +9,19 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const CACHE = fileURLToPath(new URL('../.cache/', import.meta.url));
 const UNICODE = 'https://www.unicode.org/Public/18.0.0';
+const UNIFONT = 'https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds';
 
 /** Pinned downloads. `extract` lists what to unpack from an archive; the result is then a directory. */
 const SOURCES = {
   ucd: { url: `${UNICODE}/ucd/UCD.zip`, file: 'UCD.zip', extract: ['*.txt'] },
   unihan: { url: `${UNICODE}/ucd/Unihan.zip`, file: 'Unihan.zip', extract: ['Unihan_Readings.txt'] },
   'emoji-test': { url: `${UNICODE}/emoji/emoji-test.txt`, file: 'emoji-test.txt', extract: undefined },
+  unifont: { url: `${UNIFONT}/unifont-18.0.02.otf`, file: 'unifont-18.0.02.otf', extract: undefined },
+  'unifont-upper': { url: `${UNIFONT}/unifont_upper-18.0.02.otf`, file: 'unifont_upper-18.0.02.otf', extract: undefined },
+  dejavu: {
+    url: 'https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip',
+    file: 'dejavu-fonts-ttf-2.37.zip', extract: ['*/DejaVuSans.ttf', '*/LICENSE'], flat: true,
+  },
 } as const;
 export type SourceName = keyof typeof SOURCES;
 
@@ -29,7 +36,8 @@ async function download(url: string, path: string) {
 
 /** Path to a cached source file, or to the directory it was unpacked into. */
 export async function source(name: SourceName): Promise<string> {
-  const { url, file, extract } = SOURCES[name];
+  const spec = SOURCES[name];
+  const { url, file, extract } = spec;
   await mkdir(CACHE, { recursive: true });
   const path = CACHE + file;
   const dir = CACHE + name;
@@ -37,7 +45,7 @@ export async function source(name: SourceName): Promise<string> {
   if (!(await exists(path))) await download(url, path);
   if (!extract) return path;
   await rm(`${dir}.part`, { recursive: true, force: true });
-  await run('unzip', ['-q', path, ...extract, '-d', `${dir}.part`]);
+  await run('unzip', ['-q', ...('flat' in spec ? ['-j'] : []), path, ...extract, '-d', `${dir}.part`]);
   await rename(`${dir}.part`, dir);
   return dir;
 }

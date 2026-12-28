@@ -1,0 +1,54 @@
+import { readdir, stat } from 'node:fs/promises';
+import { expect, test } from 'vitest';
+import { publicFontsFor } from '../../src/font-index.ts';
+import { stringToSeq } from '../../src/parse-input.ts';
+import type { PublicFont } from '../../src/types.ts';
+import { serveFiles } from './file-fetch.ts';
+
+serveFiles();
+const DATA = new URL('../../public/data/', import.meta.url);
+const matches = async (text: string) => new Map((await publicFontsFor(stringToSeq(text))).map((m) => [m.font.family, m]));
+
+test('there are over 1,900 fonts with licenses and links', async () => {
+  const fonts = (await (await fetch('./data/fonts.json')).json()) as PublicFont[];
+  expect(fonts.length).toBeGreaterThan(1900);
+  expect(fonts.filter((f) => !f.license || !f.url || !f.category)).toEqual([]);
+  expect(fonts.map((f) => f.id)).toEqual(fonts.map((_, i) => i));
+});
+test('😀', async () => {
+  const m = await matches('😀');
+  expect(m.get('Noto Color Emoji')?.font.color).toBe(true);
+  expect(m.get('Noto Emoji')?.font.color).toBe(false);
+  expect(m.has('Roboto')).toBe(false);
+});
+test.each(['👩🏽‍🚀', '🇲🇾', '1️⃣', '🏴󠁧󠁢󠁥󠁮󠁧󠁿'])('Noto Color Emoji draws %s as one image', async (text) => {
+  expect((await matches(text)).get('Noto Color Emoji')?.support).toBe('single');
+});
+test('Unifont has only the pieces of a flag', async () => {
+  expect((await matches('🇲🇾')).get('GNU Unifont Upper')?.support).toBe('pieces');
+});
+test('A', async () => expect((await matches('A')).has('Roboto')).toBe(true));
+test('中', async () => {
+  const m = await matches('中');
+  expect(m.has('Noto Sans SC')).toBe(true);
+  expect(m.has('Roboto')).toBe(false);
+});
+test('☃', async () => {
+  const m = await matches('☃');
+  expect(m.has('GNU Unifont')).toBe(true);
+  expect(m.has('DejaVu Sans')).toBe(true);
+});
+test('unassigned code points have no fonts', async () => {
+  expect(await publicFontsFor([0x50000])).toEqual([]);
+});
+test('no index file is over 500 KB', async () => {
+  for (const f of await readdir(new URL('fonts/', DATA))) {
+    expect((await stat(new URL(`fonts/${f}`, DATA))).size, f).toBeLessThan(500_000);
+  }
+});
+test('every slice of a self-hosted font exists', async () => {
+  const fonts = (await (await fetch('./data/fonts.json')).json()) as PublicFont[];
+  const self = fonts.filter((f) => f.source === 'self');
+  expect(self.map((f) => f.family)).toEqual(['GNU Unifont', 'GNU Unifont Upper', 'DejaVu Sans']);
+  for (const f of self) for (const s of f.slices!) await stat(new URL(f.file!.replace('{shard}', s.toString(16)), DATA));
+});

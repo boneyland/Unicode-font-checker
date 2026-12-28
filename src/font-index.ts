@@ -1,0 +1,61 @@
+import { getJson } from './data.ts';
+import type { PublicFont, PublicMatch, Seq } from './types.ts';
+
+const FAILURE = 'Could not load the font index';
+
+export interface FontShard {
+  /** Range-encoded font ids. Code points with the same fonts share a set. */
+  sets: string[];
+  map: Record<string, number>;
+}
+
+/** Reads "32,160-162". Throws if malformed. */
+export function parseCoverage(ranges: string): [number, number][] {
+  return ranges.split(',').map((part) => {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    const from = Number(m?.[1]);
+    const to = m?.[2] === undefined ? from : Number(m[2]);
+    if (!m || to < from || to > 0x10ffff) throw new Error(`Bad range: ${JSON.stringify(part)}`);
+    return [from, to];
+  });
+}
+
+/** Joiners, variation selectors and tags shape a sequence but have no glyph a font must supply. */
+function isJoining(cp: number): boolean {
+  return cp === 0x200d || cp === 0xfe0e || cp === 0xfe0f || (cp >= 0xe0020 && cp <= 0xe007f);
+}
+
+/** The code points a font must cover to render the sequence. */
+export function requiredParts(seq: Seq): Seq {
+  const parts = seq.filter((cp) => !isJoining(cp));
+  return parts.length ? parts : seq;
+}
+
+const expand = (set: string) => parseCoverage(set).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
+
+async function idsFor(cp: number): Promise<number[]> {
+  const shard = cp >> 8;
+  if (!(await getJson<number[]>('font-shards.json', FAILURE)).includes(shard)) return [];
+  const { sets, map } = await getJson<FontShard>(`fonts/${shard.toString(16)}.json`, FAILURE);
+  const set = map[cp];
+  return set === undefined ? [] : expand(sets[set]!);
+}
+
+/** Key for font-seqs.json: hex without U+FE0F. */
+export const seqKey = (seq: Seq) =>
+  seq.filter((cp) => cp !== 0xfe0f).map((cp) => cp.toString(16).toUpperCase().padStart(4, '0')).join('-');
+
+export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
+  const parts = requiredParts(seq);
+  const [first = [], ...rest] = await Promise.all([...new Set(parts)].map(idsFor));
+  const others = rest.map((ids) => new Set(ids));
+  const ids = first.filter((id) => others.every((set) => set.has(id)));
+  if (!ids.length) return [];
+  const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  let single: Set<number> | null = null;
+  if (seq.length > 1 && parts.length > 1) {
+    const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];
+    single = new Set(set ? expand(set) : []);
+  }
+  return ids.map((id) => ({ font: fonts[id]!, support: !single || single.has(id) ? 'single' : 'pieces' }));
+}

@@ -1,0 +1,53 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { buildShards, toRanges, variantFor } from '../../scripts/font-shards.ts';
+import { parseCoverage, publicFontsFor } from '../../src/font-index.ts';
+import type { PublicFont } from '../../src/types.ts';
+
+afterEach(() => vi.unstubAllGlobals());
+
+test('parseCoverage reads values and ranges', () => {
+  expect(parseCoverage('32,160-162')).toEqual([[32, 32], [160, 162]]);
+});
+test.each(['5-2', 'x', '1,', '', '1114112', '1-2-3'])('parseCoverage rejects %j', (text) => {
+  expect(() => parseCoverage(text)).toThrow();
+});
+test('toRanges sorts and merges', () => expect(toRanges([5, 1, 2, 3, 3])).toBe('1-3,5'));
+test('toRanges and parseCoverage agree', () => {
+  expect(parseCoverage(toRanges([1, 2, 9]))).toEqual([[1, 2], [9, 9]]);
+});
+
+const fonts: PublicFont[] = ['Heart', 'Woman', 'Both'].map((family, id) => ({
+  id, family, category: 'Display', color: false, license: 'OFL', source: 'google', url: '',
+}));
+const shards = buildShards(['10084', '128105', '10084,128105,128640'].map(parseCoverage));
+
+function serve(missing: string[] = []) {
+  vi.stubGlobal('fetch', async (url: string) => {
+    const path = url.replace('./data/', '');
+    if (missing.includes(path)) return new Response('', { status: 500 });
+    const files: Record<string, unknown> = {
+      'fonts.json': fonts,
+      'font-shards.json': [...shards.keys()],
+      'font-seqs.json': { '1F469-200D-1F680': '2' },
+      ...Object.fromEntries([...shards].map(([k, v]) => [`fonts/${k.toString(16)}.json`, v])),
+    };
+    return path in files ? Response.json(files[path]) : new Response('', { status: 404 });
+  });
+}
+const list = async (seq: number[]) => (await publicFontsFor(seq)).map((m) => `${m.font.family}:${m.support}`);
+
+test('publicFontsFor', async () => {
+  serve(['fonts/27.json']);
+  await expect(list([0x2764])).rejects.toThrow('Could not load the font index');
+  serve();
+  expect(await list([0x2764])).toEqual(['Heart:single', 'Both:single']);
+  expect(await list([0x2764, 0xfe0f])).toEqual(['Heart:single', 'Both:single']);
+  expect(await list([0x1f469, 0x200d, 0x1f680])).toEqual(['Both:single']);
+  expect(await list([0x1f469, 0x2764])).toEqual(['Both:pieces']);
+  expect(await list([0x200d])).toEqual([]);
+  expect(await list([0x50000])).toEqual([]);
+});
+
+test.each([
+  [['400', '700'], undefined], [['300', '700'], 'wght@300'], [['700'], 'wght@700'], [['400i'], 'ital@1'], [['300i'], 'ital,wght@1,300'],
+])('variantFor %j', (keys, want) => expect(variantFor(keys)).toBe(want));
