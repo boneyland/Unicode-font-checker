@@ -1,4 +1,4 @@
-import { isMarkOrJoiner, type FontShard } from '../src/font-index.ts';
+import { isMarkOrJoiner, parseCoverage, type AlternatesShard, type FontShard } from '../src/font-index.ts';
 
 export function toRanges(values: Iterable<number>): string {
   const sorted = [...new Set(values)].sort((a, b) => a - b);
@@ -38,6 +38,53 @@ export function buildShards(coverage: [number, number][][]): Map<number, FontSha
     shard.map[cp] = known.get(set)!;
   }
   return shards;
+}
+
+const expand = (ranges: string) => parseCoverage(ranges).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
+
+/** Only the alternate shapes of these characters. */
+export function alternatesOf(cps: Iterable<number>, alternates: Record<string, string>): Record<string, string> {
+  const wanted = new Set(cps);
+  return Object.fromEntries(Object.entries(alternates)
+    .map(([label, chars]) => [label, toRanges(expand(chars).filter((cp) => wanted.has(cp)))])
+    .filter(([, chars]) => chars));
+}
+
+/**
+ * Each font's alternate shapes (label to range-encoded characters; font id is the array index), in one file per 256 code
+ * points. They are apart from the shards, which sequences need too. Marks the shards that have such a file.
+ */
+export function buildAlternates(shards: Map<number, FontShard>, alternates: Record<string, string>[]): Map<number, AlternatesShard> {
+  const fontsByShapes = new Map<number, Map<string, number[]>>();
+  alternates.forEach((labels, id) => {
+    const own = new Map<number, Record<string, string>>();
+    for (const [label, chars] of Object.entries(labels)) {
+      for (const [key, members] of Map.groupBy(expand(chars), (cp) => cp >> 8)) {
+        if (!own.has(key)) own.set(key, {});
+        own.get(key)![label] = toRanges(members);
+      }
+    }
+    for (const [key, shapes] of own) {
+      if (!fontsByShapes.has(key)) fontsByShapes.set(key, new Map());
+      const known = fontsByShapes.get(key)!;
+      const text = JSON.stringify(shapes);
+      known.set(text, [...(known.get(text) ?? []), id]);
+    }
+  });
+  const files = new Map<number, AlternatesShard>();
+  for (const [key, known] of fontsByShapes) {
+    shards.get(key)!.hasAlternates = true;
+    files.set(key, [...known].map(([text, ids]) => [toRanges(ids), JSON.parse(text)]));
+  }
+  return files;
+}
+
+/** The file in a family's download to read alternate shapes from: its regular style, or else an upright one. */
+export function plainFile(files: { filename: string; url: string }[]): string | undefined {
+  const rank = (name: string) => (/-Regular\./.test(name) ? 0 : /Italic/.test(name) ? 2 : 1);
+  // A shorter name has fewer qualifiers: Roboto-Regular before Roboto_Condensed-Regular.
+  return files.filter((f) => /\.(ttf|otf)$/.test(f.filename))
+    .sort((a, b) => rank(a.filename) - rank(b.filename) || a.filename.length - b.filename.length)[0]?.url;
 }
 
 /**

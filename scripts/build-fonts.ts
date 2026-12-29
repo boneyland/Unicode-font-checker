@@ -9,18 +9,20 @@ import subsetFont from 'subset-font';
 import { isSequence, parseCoverage, requiredParts, seqKey, variantOf } from '../src/font-index.ts';
 import { seqToString } from '../src/parse-input.ts';
 import { openFace } from '../src/sfnt.ts';
-import { openShaper, openVariantShaper } from '../src/shaping.ts';
+import { changesShape, openAlternates, openShaper, openVariantShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
-import { buildShards, sliceMembers, toRanges, variantFor } from './font-shards.ts';
+import { alternatesOf, buildAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from './font-shards.ts';
 import { renameFont } from './rename-font.ts';
 import { CACHE, source, type SourceName } from './sources.ts';
 
 const OUT = new URL('../public/data/', import.meta.url);
 const COVERAGE = new URL('../data/font-coverage.json', import.meta.url);
 const LIST = 'https://fonts.google.com/metadata/fonts';
+const DOWNLOAD = 'https://fonts.google.com/download/list?family=';
 const CONCURRENCY = 6;
 const TRIES = 3;
 const MAX_DROP = 0.05;
+const MAX_UNREAD = 0.05;
 const LICENSES: Record<string, string> = { ofl: 'SIL Open Font License 1.1', apache2: 'Apache License 2.0', ufl: 'Ubuntu Font License 1.0' };
 
 interface Family {
@@ -30,6 +32,8 @@ interface Family {
   license: string;
   variant?: string;
   coverage: string;
+  /** Names of other shapes, such as "slashed", to the characters that have one. */
+  alternates?: Record<string, string>;
 }
 interface Coverage {
   families: Family[];
@@ -42,12 +46,13 @@ const emojiSeqs: Seq[] = ((await readJson(new URL('emoji.json', OUT))) as EmojiI
   .map((e) => e.seq)
   .filter(isSequence);
 
-async function get(url: string): Promise<Response> {
+/** Downloads something. Reading it is part of each try, because a connection can also break partway. */
+async function get<T>(url: string, read: (res: Response) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': 'font-index-build' }, signal: AbortSignal.timeout(60_000) });
       if (!res.ok) throw new Error(`${res.status} ${url}`);
-      return res;
+      return await read(res);
     } catch (e) {
       if (attempt === TRIES) throw e;
       await new Promise((r) => setTimeout(r, 1000 * attempt));
@@ -55,17 +60,46 @@ async function get(url: string): Promise<Response> {
   }
 }
 
+const getText = (url: string) => get(url, (res) => res.text());
+const getBytes = (url: string) => get(url, (res) => res.arrayBuffer());
+
 async function fontFile(family: string, variant?: string): Promise<ArrayBuffer> {
   const spec = encodeURIComponent(family) + (variant ? `:${variant}` : '');
-  const css = await (await get(`https://fonts.googleapis.com/css2?family=${spec}`)).text();
+  const css = await getText(`https://fonts.googleapis.com/css2?family=${spec}`);
   const urls = [...css.matchAll(/url\((https:[^)]+\.(?:ttf|otf))\)/g)];
   if (urls.length !== 1) throw new Error(`Expected one font file for ${family}, got ${urls.length}`);
-  return (await get(urls[0]![1]!)).arrayBuffer();
+  return getBytes(urls[0]![1]!);
 }
 
 async function readCharacterMap(data: ArrayBuffer | Buffer): Promise<number[]> {
   const { Blob, Face } = await import('harfbuzzjs');
   return Array.from(new Face(new Blob(data)).collectUnicodes());
+}
+
+/** Google's responses start with a line that stops them from running as a script. */
+const parseGuarded = (text: string) => JSON.parse(text.replace(/^\)\]\}'\s*/, ''));
+
+/** The file that people download. The web API's files have most of their alternate shapes removed. */
+async function downloadedFile(family: string): Promise<ArrayBuffer> {
+  const list = parseGuarded(await getText(DOWNLOAD + encodeURIComponent(family)));
+  const url = plainFile(list.manifest?.fileRefs ?? []);
+  if (!url) throw new Error(`No font file to download for ${family}`);
+  return getBytes(url);
+}
+
+async function alternatesIn(data: ArrayBuffer, cps: number[]): Promise<Record<string, string>> {
+  const blob = new Blob([data]);
+  const face = await openFace(blob);
+  if (!face.features.some(changesShape)) return {};
+  const { labels, of } = await openAlternates(await face.shapingFont(blob, true));
+  const found = new Map<string, number[]>();
+  for (const cp of cps) {
+    for (const label of of(cp)) {
+      if (!found.has(label)) found.set(label, []);
+      found.get(label)!.push(cp);
+    }
+  }
+  return Object.fromEntries(labels().map((label) => [label, toRanges(found.get(label)!)]));
 }
 
 interface ListItem {
@@ -75,9 +109,9 @@ interface ListItem {
   colorCapabilities?: string[];
 }
 
-async function fetchFamily(item: ListItem): Promise<Family> {
-  const text = await (await get(`${LIST}/${encodeURIComponent(item.family)}`)).text();
-  const detail = JSON.parse(text.replace(/^\)\]\}'\s*/, '')) as { coverage?: Record<string, string>; license?: string };
+async function fetchFamily(item: ListItem, previous: Family | undefined, unread: string[]): Promise<Family> {
+  const text = await getText(`${LIST}/${encodeURIComponent(item.family)}`);
+  const detail = parseGuarded(text) as { coverage?: Record<string, string>; license?: string };
   const subsets = Object.values(detail.coverage ?? {}).filter(Boolean);
   if (!detail.coverage || !detail.license || !item.category || !Object.keys(item.fonts ?? {}).length) throw new Error(`Unexpected data for ${item.family}`);
   const variant = variantFor(Object.keys(item.fonts));
@@ -86,6 +120,14 @@ async function fetchFamily(item: ListItem): Promise<Family> {
     ? subsets.flatMap(parseCoverage).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
     : await readCharacterMap(await fontFile(item.family, variant));
   if (!cps.length) throw new Error(`No characters in ${item.family}`);
+  let alternates = alternatesOf(cps, previous?.alternates ?? {});
+  try {
+    alternates = await alternatesIn(await downloadedFile(item.family), [...new Set(cps)]);
+  } catch (e) {
+    // The font is still worth listing, with what the last refresh found.
+    unread.push(item.family);
+    console.warn(`${item.family}: alternate shapes not refreshed: ${(e as Error).message}`);
+  }
   return {
     family: item.family,
     category: item.category,
@@ -93,6 +135,7 @@ async function fetchFamily(item: ListItem): Promise<Family> {
     license: detail.license,
     ...(variant && { variant }),
     coverage: toRanges(cps),
+    ...(Object.keys(alternates).length && { alternates }),
   };
 }
 
@@ -122,22 +165,25 @@ async function shapeEmoji(families: Family[]): Promise<Coverage['sequences']> {
 }
 
 async function refresh(): Promise<Coverage> {
-  const list = (await (await get(LIST)).json()).familyMetadataList;
+  const list = (await get(LIST, (res) => res.json())).familyMetadataList;
   if (!Array.isArray(list) || list.length < 1000) throw new Error('Unexpected Google Fonts list');
   const previous: Coverage | null = await readJson(COVERAGE).catch(() => null);
   if (previous && list.length < previous.families.length * (1 - MAX_DROP)) {
     throw new Error(`Google Fonts shrank from ${previous.families.length} to ${list.length} families`);
   }
+  const known = new Map(previous?.families.map((f) => [f.family, f]));
+  const unread: string[] = [];
   const families: Family[] = [];
   let next = 0;
   const work = async () => {
     while (next < list.length) {
       const i = next++;
-      families[i] = await fetchFamily(list[i]);
+      families[i] = await fetchFamily(list[i], known.get(list[i].family), unread);
       if ((i + 1) % 400 === 0) console.log(`${i + 1} of ${list.length} families`);
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, work));
+  if (unread.length > list.length * MAX_UNREAD) throw new Error(`Could not read the alternate shapes of ${unread.length} families`);
   families.sort((a, b) => (a.family < b.family ? -1 : 1));
   const sequences = await shapeEmoji(families);
   // One family per line keeps the monthly diffs readable.
@@ -183,6 +229,7 @@ interface SelfHosted {
   font: Omit<PublicFont, 'id'>;
   coverage: string;
   sequences: string[];
+  alternates: Record<string, string>;
 }
 
 /** Whether a font has any variants: listed in its character map, or one of Unicode's standard ones drawn by shaping. */
@@ -229,14 +276,16 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
   // Checked rather than assumed, so that a later version with variants isn't said to have none.
   const variants = await hasVariants(new Uint8Array(data).buffer, (cp) => all.has(cp));
   const font = { ...self.font, source: 'self' as const, file, slices: [...slices.keys()], ...(!variants && { noVariants: true }) };
-  return { font, coverage: toRanges(cps), sequences };
+  return { font, coverage: toRanges(cps), sequences, alternates: await alternatesIn(new Uint8Array(data).buffer, cps) };
 }
 
 const { families, sequences } = process.argv.includes('--offline') ? ((await readJson(COVERAGE)) as Coverage) : await refresh();
 
 await rm(new URL('fonts/', OUT), { recursive: true, force: true });
+await rm(new URL('alternates/', OUT), { recursive: true, force: true });
 await rm(new URL('font-files/', OUT), { recursive: true, force: true });
 await mkdir(new URL('fonts/', OUT), { recursive: true });
+await mkdir(new URL('alternates/', OUT), { recursive: true });
 
 const fonts: Omit<PublicFont, 'id'>[] = families.map((f) => ({
   family: f.family,
@@ -248,14 +297,19 @@ const fonts: Omit<PublicFont, 'id'>[] = families.map((f) => ({
   url: `https://fonts.google.com/specimen/${encodeURIComponent(f.family).replaceAll('%20', '+')}`,
 }));
 const coverage = families.map((f) => parseCoverage(f.coverage));
+const alternates = families.map((f) => f.alternates ?? {});
 for (const self of SELF) {
   const built = await sliceSelfHosted(self);
   fonts.push(built.font);
   coverage.push(parseCoverage(built.coverage));
+  alternates.push(built.alternates);
   for (const key of built.sequences) (sequences[key] ??= []).push(built.font.family);
 }
 
 const shards = buildShards(coverage);
+for (const [shard, content] of buildAlternates(shards, alternates)) {
+  await writeFile(new URL(`alternates/${shard.toString(16)}.json`, OUT), JSON.stringify(content));
+}
 for (const [shard, content] of shards) {
   await writeFile(new URL(`fonts/${shard.toString(16)}.json`, OUT), JSON.stringify(content));
 }

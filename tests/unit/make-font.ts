@@ -72,3 +72,62 @@ export function remapped(file: Uint8Array, glyphOf: (cp: number) => number, look
   out.writeUInt32BE(cmap.length, entry + 12);
   return out;
 }
+
+type AlternateFeature = [tag: string, from: number, to: number | number[], nameId?: number, valueNames?: [firstId: number, count: number]];
+
+/** A box for each glyph, or nothing for a blank one. */
+export type Box = [left: number, bottom: number, right: number, top: number] | null;
+
+/** The tables for drawing glyphs, each a box, in an em of 1,000 units. */
+function outlineTables(boxes: Box[]): Table[] {
+  const glyphs = boxes.map((box) => {
+    if (!box) return [];
+    const [l, b, r, t] = box;
+    return [
+      ...u16(1, l, b, r, t, 3, 0), // one contour, its bounds, its last point and no instructions
+      1, 1, 1, 1, ...u16(l, r - l, 0, l - r), ...u16(b, 0, t - b, 0), // four points on the curve, as steps
+    ];
+  });
+  let at = 0;
+  const loca = [0, ...glyphs.map((g) => (at += g.length))].flatMap((n) => u32(n));
+  return [
+    ['glyf', glyphs.flat()],
+    ['head', [...u32(0x00010000, 0, 0, 0x5f0f3cf5), ...u16(0, 1000), ...u32(0, 0, 0, 0), ...u16(0, 0, 0, 0, 0, 0, 0, 1, 0)]],
+    ['loca', loca],
+  ];
+}
+
+/** The digits 0 and 1 as glyphs 1 and 2, with GSUB features that each swap one glyph for another. */
+export function alternatesFont(
+  features: AlternateFeature[], moreNames: [id: number, text: string][] = [],
+  { boxes, only = [], script = 'latn', zero = 0x30 }: { boxes?: Box[]; only?: string[]; script?: string; zero?: number } = {},
+): number[] {
+  const sorted = features.toSorted(([a], [b]) => (a < b ? -1 : 1));
+  const n = sorted.length;
+  const all = sorted.map((_, i) => i);
+  /** The features named in `only` are there just for text in the script. */
+  const system = (on: number[]) => [...u16(4, 0), ...u16(0, 0xffff, on.length, ...on)];
+  const byDefault = system(all.filter((i) => !only.includes(sorted[i]![0])));
+  const scripts = only.length
+    ? [...u16(2), ...ascii('DFLT'), ...u16(14), ...ascii(script), ...u16(14 + byDefault.length), ...byDefault, ...system(all)]
+    : [...u16(1), ...ascii('DFLT'), ...u16(8), ...byDefault];
+  const tables = sorted.map(([tag, , , nameId, valueNames], i) => {
+    if (nameId === undefined) return u16(0, 1, i);
+    if (!tag.startsWith('cv')) return u16(6, 1, i, 0, nameId);
+    const [firstId, count] = valueNames ?? [0, 0];
+    return u16(6, 1, i, 0, nameId, 0xffff, 0xffff, count, firstId, 0);
+  });
+  const offsetsOf = (parts: number[][], start: number) => parts.map((_, i) => start + parts.slice(0, i).flat().length);
+  const featureAt = offsetsOf(tables, 2 + n * 6);
+  const featureList = [...u16(n), ...sorted.flatMap(([tag], i) => [...ascii(tag), ...u16(featureAt[i]!)]), ...tables.flat()];
+  const lookups = sorted.map(([, from, to]) => (Array.isArray(to)
+    ? [...u16(3, 0, 1, 8), ...u16(1, 8 + 2 + to.length * 2, 1, 8), ...u16(to.length, ...to), ...u16(1, 1, from)]
+    : [...u16(1, 0, 1, 8), ...u16(2, 8, 1, to), ...u16(1, 1, from)]));
+  const lookupList = [...u16(n, ...offsetsOf(lookups, 2 + n * 2)), ...lookups.flat()];
+  const featuresAt = 10 + scripts.length;
+  return faceWith([[3, 10, [...u16(12, 0), ...u32(28, 0, 1), ...u32(zero, zero + 1, 1)]]], 'Digits', 0, [
+    ['GSUB', [...u16(1, 0, 10, featuresAt, featuresAt + featureList.length), ...scripts, ...featureList, ...lookupList]],
+    ['maxp', [...u32(0x00005000), ...u16(10)]],
+    ...(boxes ? outlineTables(Array.from({ length: 10 }, (_, i) => boxes[i] ?? null)) : []),
+  ], moreNames);
+}

@@ -91,6 +91,20 @@ test('a weight of a variable collection is found by the part of the name before 
   await expect(openFace(ttc, 'SansKR-Bold')).rejects.toThrow();
 });
 
+test('a damaged face does not hide the others in its collection', async () => {
+  const head = 12 + 12;
+  const first = face(6, 'Sans-Thin', head);
+  const second = face(6, 'Sans-Bold', head + first.length);
+  const third = face(12, 'Sans-Black', head + first.length + second.length);
+  // The name table is the last of the two, and now starts past the end of the file.
+  second.splice(12 + 16 + 8, 4, ...u32(0xffffff));
+  const ttc = blob([...ascii('ttcf'), ...u32(0x10000, 3, head, head + first.length, head + first.length + second.length), ...first, ...second, ...third]);
+  expect((await openFace(ttc, 'Sans-Thin')).index).toBe(0);
+  expect((await openFace(ttc, 'Sans-Black')).index).toBe(2);
+  // Another weight must not pass for the damaged one.
+  await expect(openFace(ttc, 'Sans-Bold')).rejects.toThrow('No face named');
+});
+
 test('broken files reject', async () => {
   await expect(openFace(blob([]))).rejects.toThrow();
   await expect(openFace(blob(face(4, 'Test', 0).slice(0, 80)))).rejects.toThrow();
@@ -116,4 +130,10 @@ test('real fonts, reading only the headers and character map', async () => {
 
   const upper = await openFace(new Blob([await readFile(await source('unifont-upper'))]));
   expect(upper.has(0x1f600)).toBe(true);
+});
+
+test('a damaged feature table does not hide the characters', async () => {
+  const f = await openFace(blob(faceWith([[3, 1, LETTERS]], 'Test', 0, [['GSUB', u16(1, 0, 10, 0xfff0, 0)]])));
+  expect(f.features).toEqual([]);
+  expect(f.has(0x41)).toBe(true);
 });

@@ -1,21 +1,23 @@
-import type { LocalFontSet } from '../local-fonts.ts';
+import { plainStyle, type LocalFontSet } from '../local-fonts.ts';
 import { seqToString } from '../parse-input.ts';
 import { asText, drawsInColor, loadPreview, type PreviewTarget } from '../preview.ts';
 import type { LocalMatch, PublicMatch, Seq, Support } from '../types.ts';
 import { count, previewPieces, summary, supportLabel, type Subject } from './support.ts';
 import { h, pagedList } from './dom.ts';
+import { glyph } from './glyph.ts';
 
 export type LocalView =
   | { state: 'unsupported' | 'denied' | 'failed' | 'idle' }
   | { state: 'scanning'; done: number; total: number }
-  | { state: 'ready'; set: LocalFontSet; matches: LocalMatch[] | null };
+  | { state: 'ready'; set: LocalFontSet; matches: LocalMatch[] | null; signal: AbortSignal };
 
-const targets = new WeakMap<Element, { target: PreviewTarget; seq: Seq; pieces: Seq[]; color: boolean }>();
+const targets = new WeakMap<Element, { target: PreviewTarget; seq: Seq; pieces: Seq[]; color: boolean; onShown?: () => void }>();
 const observer = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target: el } of entries) {
     if (!isIntersecting) continue;
     observer.unobserve(el);
     void showPreview(el as HTMLElement);
+    targets.get(el)!.onShown?.();
   }
 }, { rootMargin: '200px' });
 
@@ -49,14 +51,32 @@ async function showPreview(el: HTMLElement) {
   }
 }
 
-function fontRow(target: PreviewTarget, s: Subject, name: Node | string, support: Support, color: boolean, facts: string[]): HTMLElement {
+type FindAlternates = () => Promise<string[]>;
+
+/** One font. Its alternate shapes are found once the row is near the screen, if they aren't known yet. */
+function fontRow(target: PreviewTarget, s: Subject, name: Node | string, support: Support, alternates: string[] | FindAlternates, color: boolean, facts: string[]): HTMLElement {
   const label = supportLabel(support, s);
   const preview = h('span', { class: 'preview', 'data-state': 'loading', dir: 'auto' });
-  targets.set(preview, { target, seq: s.seq, pieces: previewPieces(s, support, color), color });
+  const shapes = h('span', { class: 'alternates', hidden: true });
+  const list = (labels: string[]) => {
+    if (!labels.length) return;
+    // Some labels have commas of their own.
+    shapes.replaceChildren('Alternate shapes of ', glyph(s.seq, s.assigned), `: ${labels.join('; ')}`);
+    shapes.hidden = false;
+  };
+  const fail = (e: Error) => {
+    if (e.name === 'AbortError') return; // Another character is shown.
+    shapes.textContent = 'Alternate shapes could not be checked.';
+    shapes.hidden = false;
+  };
+  const onShown = typeof alternates === 'function' ? () => void alternates().then(list, fail) : undefined;
+  if (typeof alternates !== 'function') list(alternates);
+  targets.set(preview, { target, seq: s.seq, pieces: previewPieces(s, support, color), color, onShown });
   observer.observe(preview);
   return h('li', {}, preview, h('div', { class: 'font-text' },
     h('span', { class: 'family' }, name),
     label && h('span', { class: `support ${support}` }, label),
+    shapes,
     h('span', { class: 'font-facts' }, [...(color ? ['Color'] : []), ...facts].join(', '))));
 }
 
@@ -89,13 +109,12 @@ function localBody(s: Subject, view: LocalView, scan: () => void): (Node | strin
         h('progress', { max: String(view.total || 1), value: String(view.done), 'aria-label': 'Fonts read' }),
       ];
     case 'ready': {
-      const { matches, set } = view;
+      const { matches, set, signal } = view;
       if (!matches) return [say('Checking your fonts…')];
-      const plain = (m: LocalMatch) => m.styles.find((f) => /^(regular|book|roman|normal)$/i.test(f.name)) ?? m.styles[0]!;
       return [
         say(matches.length ? summary(matches, s, 'font family', 'font families') : 'None of your installed fonts have it.'),
         ...pagedList('fonts', matches, (m) =>
-          fontRow(plain(m), s, m.family, m.support, m.color, [m.styles.map((f) => f.name).join(', ')])),
+          fontRow(plainStyle(m.styles), s, m.family, m.support, () => set.alternates(m, s.seq, signal), m.color, [m.styles.map((f) => f.name).join(', ')])),
         set.skipped ? h('p', { class: 'note' }, `${count(set.skipped, 'font', 'fonts')} couldn't be read.`) : '',
         // Browsers list the installed fonts once, when they start.
         h('p', { class: 'note' }, 'Just installed a font? Restart your browser, then check again.'),
@@ -132,9 +151,9 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
     const found = ordered.filter(({ font }) =>
       font.family.toLowerCase().includes(wanted) && (!category.value || font.category === category.value));
     status.textContent = found.length ? summary(found, s, 'font', 'fonts') : 'No fonts match this filter.';
-    list.replaceChildren(...pagedList('fonts', found, ({ font, support }) => fontRow(
-      font, s, h('a', { href: font.url, target: '_blank', rel: 'noopener' }, font.family), support, font.color,
-      [font.category, font.license],
+    list.replaceChildren(...pagedList('fonts', found, (m) => fontRow(
+      m.font, s, h('a', { href: m.font.url, target: '_blank', rel: 'noopener' }, m.font.family), m.support, m.alternates ?? [], m.font.color,
+      [m.font.category, m.font.license],
     )));
   }
 
@@ -145,6 +164,7 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
       h('div', {}, h('label', { for: 'font-name' }, 'Font name'), name),
       h('div', {}, h('label', { for: 'font-category' }, 'Category'), category)),
     status,
+    matches.some((m) => !m.alternates) ? h('p', { class: 'note' }, 'Alternate shapes could not be loaded. Reload the page to try again.') : '',
     list,
     h('p', { class: 'note' }, 'Previews of Google Fonts load from Google, which can see those requests.'),
   );

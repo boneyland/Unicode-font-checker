@@ -47,6 +47,15 @@ test('variants: GNU Unifont and DejaVu Sans have none, and Google Fonts are not 
   expect((await matches('\u2268\ufe00')).get('DejaVu Sans')?.support).toBe('base');
   expect((await matches('\u1820\u180b')).get('GNU Unifont')?.support).toBe('unchecked');
 });
+test('alternate shapes come from the files that people download', async () => {
+  const zero = await matches('0');
+  expect(zero.get('Fira Code')?.alternates).toContain('slashed');
+  expect(zero.get('Roboto')?.alternates).toContain('old-style');
+  expect(zero.get('Inter')?.alternates).toContain('slashed');
+  // Not which ones: fonts rename and add them, and that must not stop the monthly refresh.
+  expect((await matches('a')).get('Inter')?.alternates).not.toEqual([]);
+  expect(zero.get('GNU Unifont')?.alternates).toEqual([]);
+});
 test('A', async () => expect((await matches('A')).has('Roboto')).toBe(true));
 test('中', async () => {
   const m = await matches('中');
@@ -76,8 +85,10 @@ test('unassigned code points have no fonts', async () => {
   expect(await publicFontsFor([0x50000])).toEqual([]);
 });
 test('no index file is over 500 KB', async () => {
-  for (const f of await readdir(new URL('fonts/', DATA))) {
-    expect((await stat(new URL(`fonts/${f}`, DATA))).size, f).toBeLessThan(500_000);
+  for (const dir of ['fonts/', 'alternates/']) {
+    for (const f of await readdir(new URL(dir, DATA))) {
+      expect((await stat(new URL(dir + f, DATA))).size, dir + f).toBeLessThan(500_000);
+    }
   }
 });
 test('every slice of a self-hosted font exists', async () => {

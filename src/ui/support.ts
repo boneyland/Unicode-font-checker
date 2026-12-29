@@ -4,6 +4,8 @@ import type { Seq, Support } from '../types.ts';
 export interface Subject {
   seq: Seq;
   isEmoji: boolean;
+  /** Whether Unicode has assigned the character. Unknown for a sequence. */
+  assigned?: boolean;
 }
 
 export const count = (n: number, one: string, many: string) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;

@@ -7,7 +7,12 @@ export interface FontShard {
   /** Range-encoded font ids. Code points with the same fonts share a set. */
   sets: string[];
   map: Record<string, number>;
+  /** Set if some of the characters have alternate shapes, which are in a file of their own. */
+  hasAlternates?: true;
 }
+
+/** Names of alternate shapes to the characters that have one. Fonts with the same ones share an entry. Range-encoded. */
+export type AlternatesShard = [fonts: string, shapes: Record<string, string>][];
 
 /** Reads "32,160-162". Throws if malformed. */
 export function parseCoverage(ranges: string): [number, number][] {
@@ -55,33 +60,64 @@ export function variantOf(seq: Seq): { base: number; selector: number } | null {
 
 const expand = (set: string) => parseCoverage(set).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
 
-async function idsFor(cp: number): Promise<number[]> {
+async function shardFor(cp: number): Promise<FontShard | null> {
   const shard = cp >> 8;
-  if (!(await getJson<number[]>('font-shards.json', FAILURE)).includes(shard)) return [];
-  const { sets, map } = await getJson<FontShard>(`fonts/${shard.toString(16)}.json`, FAILURE);
-  const set = map[cp];
-  return set === undefined ? [] : expand(sets[set]!);
+  if (!(await getJson<number[]>('font-shards.json', FAILURE)).includes(shard)) return null;
+  return getJson<FontShard>(`fonts/${shard.toString(16)}.json`, FAILURE);
+}
+
+async function idsFor(cp: number): Promise<number[]> {
+  const shard = await shardFor(cp);
+  const set = shard?.map[cp];
+  return set === undefined ? [] : expand(shard!.sets[set]!);
+}
+
+const includes = (ranges: string, cp: number) => parseCoverage(ranges).some(([from, to]) => cp >= from && cp <= to);
+
+/** Font ids to the names of their other shapes for a character. */
+async function alternatesFor(cp: number): Promise<Map<number, string[]>> {
+  const found = new Map<number, string[]>();
+  if (!(await shardFor(cp))?.hasAlternates) return found;
+  for (const [fonts, shapes] of await getJson<AlternatesShard>(`alternates/${(cp >> 8).toString(16)}.json`, FAILURE)) {
+    const labels = Object.keys(shapes).filter((label) => includes(shapes[label]!, cp));
+    if (labels.length) for (const id of expand(fonts)) found.set(id, labels);
+  }
+  return found;
 }
 
 /** Key for font-seqs.json: hex without U+FE0F. */
 export const seqKey = (seq: Seq) =>
   seq.filter((cp) => cp !== 0xfe0f).map((cp) => cp.toString(16).toUpperCase().padStart(4, '0')).join('-');
 
-export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
+/** The fonts that have every part of a sequence. */
+export async function publicFontsWith(seq: Seq): Promise<PublicFont[]> {
   const parts = requiredParts(seq);
   const [first = [], ...rest] = await Promise.all([...new Set(parts)].map(idsFor));
   const others = rest.map((ids) => new Set(ids));
   const ids = first.filter((id) => others.every((set) => set.has(id)));
   if (!ids.length) return [];
-  const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  const all = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  return ids.map((id) => all[id]!);
+}
+
+/** The same fonts, with how each draws the sequence and its other shapes for a single character. */
+export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
+  const fonts = await publicFontsWith(seq);
+  if (!fonts.length) return [];
   if (isVariant(seq)) {
     const inTable = variantOf(seq) !== null;
-    return ids.map((id) => ({ font: fonts[id]!, support: inTable && fonts[id]!.noVariants ? 'base' : 'unchecked' }));
+    return fonts.map((font) => ({ font, support: inTable && font.noVariants ? 'base' : 'unchecked', alternates: [] }));
   }
   let single: Set<number> | null = null;
   if (isSequence(seq)) {
     const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];
     single = new Set(set ? expand(set) : []);
   }
-  return ids.map((id) => ({ font: fonts[id]!, support: !single || single.has(id) ? 'single' : 'pieces' }));
+  // The fonts are worth listing even if their alternate shapes can't be loaded.
+  const alternates = seq.length === 1 ? await alternatesFor(seq[0]!).catch(() => null) : new Map<number, string[]>();
+  return fonts.map((font) => ({
+    font,
+    support: !single || single.has(font.id) ? 'single' : 'pieces',
+    alternates: alternates && (alternates.get(font.id) ?? []),
+  }));
 }

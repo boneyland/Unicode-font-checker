@@ -61,11 +61,11 @@ async function showLocal(s: Subject, container: HTMLElement) {
     draw(localState);
     return;
   }
-  draw({ state: 'ready', set: localFonts, matches: null });
   localCheck.abort();
   const { signal } = (localCheck = new AbortController());
+  draw({ state: 'ready', set: localFonts, matches: null, signal });
   try {
-    draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq, signal) });
+    draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq, signal), signal });
   } catch (e) {
     if (!signal.aborted) throw e;
   }
@@ -126,7 +126,7 @@ async function select(seq: Seq | null, focus = false) {
       renderNoFonts(fonts);
       return;
     }
-    subject = { seq, isEmoji: emoji !== null };
+    subject = { seq, isEmoji: emoji !== null, ...(only && { assigned: only.status === 'assigned' }) };
     const local = h('section', { id: 'local', 'aria-labelledby': 'local-title' });
     const online = h('section', { 'aria-labelledby': 'public-title' });
     fonts.replaceChildren(local, online);
