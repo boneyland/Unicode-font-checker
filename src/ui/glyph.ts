@@ -1,4 +1,4 @@
-import { publicFontsFor } from '../font-index.ts';
+import { publicFontsWith } from '../font-index.ts';
 import { seqToString } from '../parse-input.ts';
 import { fitsInFirst, hasOwnColors } from '../preview.ts';
 import type { PublicFont, Seq } from '../types.ts';
@@ -21,7 +21,7 @@ export const isInColor = (seq: Seq) =>
  * for a character newer than its own version of Unicode, so it would draw a box.
  */
 async function nameFonts(el: HTMLElement, seq: Seq) {
-  const fonts = (await publicFontsFor(seq)).map((m) => m.font);
+  const fonts = await publicFontsWith(seq);
   // Bitmap fonts go last: an older Unifont has a box with the code point for each character that it lacks.
   const isBitmap = (font: PublicFont) => Number(font.category === 'Bitmap');
   const names = fonts.sort((a, b) => isBitmap(a) - isBitmap(b)).map((f) => JSON.stringify(f.family.replace(/^GNU /, '')));
@@ -35,7 +35,7 @@ async function nameFonts(el: HTMLElement, seq: Seq) {
 async function nameNumberSignFont(el: HTMLElement, seq: Seq) {
   const own = getComputedStyle(document.body).fontFamily;
   if (fitsInFirst(own, seq)) return;
-  const names = (await publicFontsFor(seq)).map((m) => JSON.stringify(m.font.family));
+  const names = (await publicFontsWith(seq)).map((f) => JSON.stringify(f.family));
   const name = names.find((n) => fitsInFirst(`${n}, ${own}`, seq));
   if (name) el.style.fontFamily = `${name}, var(--ui)`;
 }

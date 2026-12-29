@@ -61,8 +61,8 @@ export type Support = 'single' | 'pieces' | 'base' | 'unchecked';
 export interface PublicMatch {
   font: PublicFont;
   support: Support;
-  /** Names of the font's other shapes for a single character, such as "slashed". */
-  alternates: string[];
+  /** Names of the font's other shapes for a single character, such as "slashed". Null if they could not be loaded. */
+  alternates: string[] | null;
 }
 
 export interface LocalMatch {

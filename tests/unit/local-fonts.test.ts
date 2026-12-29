@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { source } from '../../scripts/sources.ts';
-import { alternatesFont, faceWith, LETTERS, shapedVariantFont, VARIANTS } from './make-font.ts';
+import { alternatesFont, faceWith, LETTERS, shapedVariantFont, u32, VARIANTS } from './make-font.ts';
 import { localFontsSupported, scanLocalFonts } from '../../src/local-fonts.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -183,4 +183,12 @@ test('a damaged name table does not stop a font from being shaped', async () => 
   const set = await scanLocalFonts(() => {});
   expect((await set.match([0x65, 0x301]))[0]?.support).toBe('single');
   await expect(alternatesIn(set, [0x30])).resolves.toBeInstanceOf(Array);
+});
+
+test('damaged outlines do not stop alternate shapes from being found', async () => {
+  const bytes = alternatesFont([['zero', 1, 3]], [], { boxes: [null, [50, 0, 550, 700], null, [50, 0, 550, 500]] });
+  const entry = Array.from({ length: bytes[5]! }, (_, i) => 12 + i * 16).find((at) => String.fromCharCode(...bytes.slice(at, at + 4)) === 'glyf')!;
+  bytes.splice(entry + 12, 4, ...u32(bytes.length));
+  install([font('Damaged', 'Regular', new Blob([new Uint8Array(bytes)]))]);
+  expect(await alternatesIn(await scanLocalFonts(() => {}), [0x30])).toEqual(['slashed']);
 });

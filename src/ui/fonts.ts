@@ -152,7 +152,7 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
       font.family.toLowerCase().includes(wanted) && (!category.value || font.category === category.value));
     status.textContent = found.length ? summary(found, s, 'font', 'fonts') : 'No fonts match this filter.';
     list.replaceChildren(...pagedList('fonts', found, (m) => fontRow(
-      m.font, s, h('a', { href: m.font.url, target: '_blank', rel: 'noopener' }, m.font.family), m.support, m.alternates, m.font.color,
+      m.font, s, h('a', { href: m.font.url, target: '_blank', rel: 'noopener' }, m.font.family), m.support, m.alternates ?? [], m.font.color,
       [m.font.category, m.font.license],
     )));
   }
@@ -164,6 +164,7 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
       h('div', {}, h('label', { for: 'font-name' }, 'Font name'), name),
       h('div', {}, h('label', { for: 'font-category' }, 'Category'), category)),
     status,
+    matches.some((m) => !m.alternates) ? h('p', { class: 'note' }, 'Alternate shapes could not be loaded. Reload the page to try again.') : '',
     list,
     h('p', { class: 'note' }, 'Previews of Google Fonts load from Google, which can see those requests.'),
   );

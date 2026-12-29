@@ -71,8 +71,17 @@ test('a character variant can offer several shapes', async () => {
 test('features that a font has only for Latin text count for digits', async () => {
   // U+0301 is an accent.
   for (const zero of [0x30, 0x301]) {
-    expect(await shapesOf(zero, [['ss01', 1, 3], ['zero', 1, 4]], [], { latin: ['zero'], zero })).toEqual(['slashed', 'stylistic set 1']);
+    expect(await shapesOf(zero, [['ss01', 1, 3], ['zero', 1, 4]], [], { only: ['zero'], zero })).toEqual(['slashed', 'stylistic set 1']);
   }
+});
+
+test('features that a font has only for one script count for characters without a script of their own', async () => {
+  // An Arabic digit, which other scripts use too, an accent, and a private-use character.
+  for (const [zero, script] of [[0x662, 'arab'], [0x301, 'dev2'], [0xe000, 'latn']] as const) {
+    expect(await shapesOf(zero, [['ss01', 1, 3]], [], { only: ['ss01'], script, zero })).toEqual(['stylistic set 1']);
+  }
+  // A Latin letter is never Arabic text.
+  expect(await shapesOf(0x41, [['ss01', 1, 3]], [], { only: ['ss01'], script: 'arab', zero: 0x41 })).toEqual([]);
 });
 
 test("a shape's own name replaces a number, whichever feature it comes from", async () => {

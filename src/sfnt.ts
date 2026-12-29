@@ -101,10 +101,14 @@ function postscriptNames(name: DataView, ids: number[]): string[] {
 const isColor = (tables: Tables) => COLOR_TABLES.some((t) => tables.has(t));
 
 async function shapingFont(blob: Blob, tables: Tables, names = false, outlines = names && !isColor(tables)): Promise<ArrayBuffer> {
+  const isWhole = (tag: string) => {
+    const t = tables.get(tag);
+    return !t || t.offset + t.length <= blob.size;
+  };
+  // Shapes can be found without their outlines, and without their names, if those tables are damaged.
+  if (outlines && !OUTLINE_TABLES.every(isWhole)) return shapingFont(blob, tables, names, false);
   const wanted = [...SHAPING_TABLES, ...(outlines ? OUTLINE_TABLES : [])];
-  const name = tables.get('name');
-  // Shapes can do without their names if the table is damaged.
-  if (names && name && name.offset + name.length <= blob.size) wanted.push('name');
+  if (names && isWhole('name')) wanted.push('name');
   const kept = [...tables].filter(([tag]) => wanted.includes(tag)).sort(([a], [b]) => (a < b ? -1 : 1));
   const aligned = (n: number) => (n + 3) & ~3;
   const size = kept.reduce((sum, [, t]) => sum + aligned(t.length), 12 + kept.length * 16);
@@ -234,19 +238,26 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
   if (head.getUint32(0) === COLLECTION) {
     const count = head.getUint32(8);
     const offsets = await read(blob, 12, count * 4);
-    const faces: { tables: Tables; names: string[] }[] = [];
+    const faces: { tables: Tables | null; names: string[] }[] = [];
     for (let i = 0; i < count; i++) {
-      const found = await readTables(blob, offsets.getUint32(i * 4));
-      const ids = [6, ...(await styleNameIds(blob, found))];
-      faces.push({ tables: found, names: postscriptNames(await readTable(blob, found, 'name'), ids) });
+      try {
+        const found = await readTables(blob, offsets.getUint32(i * 4));
+        const ids = [6, ...(await styleNameIds(blob, found))];
+        faces.push({ tables: found, names: postscriptNames(await readTable(blob, found, 'name'), ids) });
+      } catch {
+        faces.push({ tables: null, names: [] }); // This face is damaged, but the others can still be read.
+      }
     }
     if (postscriptName) {
       index = faces.findIndex((f) => f.names.includes(postscriptName));
       // Weights of a variable font have names of their own that share only the part before the hyphen.
-      if (index === -1) index = faces.findIndex((f) => f.names.some((n) => prefix(n) === prefix(postscriptName)));
+      // The one asked for could be a damaged face, though, and then another must not stand in for it.
+      if (index === -1 && faces.every((f) => f.tables)) index = faces.findIndex((f) => f.names.some((n) => prefix(n) === prefix(postscriptName)));
     }
-    if (!faces[index]) throw new Error(`No face named ${postscriptName}`);
-    tables = faces[index]!.tables;
+    const face = faces[index];
+    if (!face) throw new Error(`No face named ${postscriptName}`);
+    if (!face.tables) throw new Error('Damaged face');
+    tables = face.tables;
   } else {
     tables = await readTables(blob, 0);
   }

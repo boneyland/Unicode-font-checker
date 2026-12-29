@@ -5,6 +5,9 @@ import type { Feature } from 'harfbuzzjs';
 const isTag = (cp: number) => cp >= 0xe0020 && cp <= 0xe007f;
 
 const REMOVE_DEFAULT_IGNORABLES = 8;
+const DO_NOT_INSERT_DOTTED_CIRCLE = 16;
+/** Selects what a font does for a script when the language is not one that it treats specially. */
+const DEFAULT_LANGUAGE = 0xffff;
 
 /** Opens a font once so that many sequences can be shaped with it. */
 async function openFont(data: ArrayBuffer) {
@@ -16,7 +19,8 @@ async function openFont(data: ArrayBuffer) {
   const glyphsOf = (seq: Seq, features?: Feature[], script?: string) => {
     buffer.reset();
     buffer.addText(seqToString(seq));
-    buffer.setFlags(REMOVE_DEFAULT_IGNORABLES);
+    // Scripts such as Devanagari put a lone mark on a dotted circle, which other scripts don't.
+    buffer.setFlags(script ? REMOVE_DEFAULT_IGNORABLES | DO_NOT_INSERT_DOTTED_CIRCLE : REMOVE_DEFAULT_IGNORABLES);
     if (script) buffer.setScript(script);
     buffer.guessSegmentProperties();
     hb.shape(font, buffer, features);
@@ -120,10 +124,15 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
     }));
   if (!features.length) return { labels: () => [], of: () => [] };
 
-  const scripts = face.getTableScriptTags('GSUB');
   const onlyDefault = [undefined];
-  // Digits, punctuation and accents have no script of their own, so features that the font has only for Latin text need asking for.
-  const withLatin = scripts.includes('DFLT') && scripts.includes('latn') ? [undefined, 'Latn'] : onlyDefault;
+  // Digits, punctuation, accents and private-use characters have no script of their own, so features that the font has
+  // only for text in some script need asking for.
+  const scriptTags = face.getTableScriptTags('GSUB');
+  const everyScript = [undefined, ...new Set(scriptTags
+    .filter((tag, i) => tag !== 'DFLT' && face.getLanguageFeatureTags('GSUB', i, DEFAULT_LANGUAGE).some(changesShape))
+    // Without default rules, Latin ones are used instead.
+    .filter((tag) => tag !== 'latn' || scriptTags.includes('DFLT'))
+    .map((tag) => hb.otTagToScript(tag)))];
 
   const idsOf = (glyphs: Glyphs) => glyphs.map((g) => g.codepoint).join();
   /** The outline, wherever it sits, so that a copy with other spacing is the same shape. */
@@ -168,7 +177,8 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
     of(cp) {
       const char = String.fromCodePoint(cp);
       if (/^\p{White_Space}$/u.test(char)) return [];
-      const usual = (/^[\p{Script=Common}\p{Script=Inherited}]$/u.test(char) ? withLatin : onlyDefault).map((script) => ({ script, glyphs: glyphsOf([cp], [], script) }));
+      const usual = (/^[\p{Script=Common}\p{Script=Inherited}\p{Co}]$/u.test(char) ? everyScript : onlyDefault)
+        .map((script) => ({ script, glyphs: glyphsOf([cp], [], script) }));
       if (usual.some(({ glyphs }) => !glyphs.length || glyphs.some((g) => g.codepoint === 0))) return [];
       const seenIds = new Map<string, Shape | null>(usual.map(({ glyphs }) => [idsOf(glyphs), null]));
       let looks: Map<string, Shape | null> | undefined;

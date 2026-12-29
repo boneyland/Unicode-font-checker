@@ -71,6 +71,15 @@ test('alternate shapes belong to one font and one character', async () => {
   expect(await list([0x1f680])).toEqual([[]]);
 });
 
+test('fonts are still listed when their alternate shapes fail to load', async () => {
+  vi.resetModules();
+  const fresh = await import('../../src/font-index.ts');
+  serve(['alternates/27.json']);
+  expect((await fresh.publicFontsFor([0x2764])).map((m) => [m.font.family, m.alternates])).toEqual([['Heart', null], ['Both', null]]);
+  serve();
+  expect((await fresh.publicFontsFor([0x2764])).map((m) => m.alternates)).toEqual([['slashed'], ['old-style']]);
+});
+
 test('alternate shapes kept from an earlier build are only those of characters that the font still has', () => {
   expect(alternatesOf([48, 50, 65], { slashed: '48', 'old-style': '48-57', 'small caps': '97-122' })).toEqual({ slashed: '48', 'old-style': '48,50' });
 });

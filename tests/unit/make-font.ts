@@ -100,16 +100,16 @@ function outlineTables(boxes: Box[]): Table[] {
 /** The digits 0 and 1 as glyphs 1 and 2, with GSUB features that each swap one glyph for another. */
 export function alternatesFont(
   features: AlternateFeature[], moreNames: [id: number, text: string][] = [],
-  { boxes, latin = [], zero = 0x30 }: { boxes?: Box[]; latin?: string[]; zero?: number } = {},
+  { boxes, only = [], script = 'latn', zero = 0x30 }: { boxes?: Box[]; only?: string[]; script?: string; zero?: number } = {},
 ): number[] {
   const sorted = features.toSorted(([a], [b]) => (a < b ? -1 : 1));
   const n = sorted.length;
   const all = sorted.map((_, i) => i);
-  /** The features named in `latin` are only there for Latin text. */
+  /** The features named in `only` are there just for text in the script. */
   const system = (on: number[]) => [...u16(4, 0), ...u16(0, 0xffff, on.length, ...on)];
-  const byDefault = system(all.filter((i) => !latin.includes(sorted[i]![0])));
-  const scripts = latin.length
-    ? [...u16(2), ...ascii('DFLT'), ...u16(14), ...ascii('latn'), ...u16(14 + byDefault.length), ...byDefault, ...system(all)]
+  const byDefault = system(all.filter((i) => !only.includes(sorted[i]![0])));
+  const scripts = only.length
+    ? [...u16(2), ...ascii('DFLT'), ...u16(14), ...ascii(script), ...u16(14 + byDefault.length), ...byDefault, ...system(all)]
     : [...u16(1), ...ascii('DFLT'), ...u16(8), ...byDefault];
   const tables = sorted.map(([tag, , , nameId, valueNames], i) => {
     if (nameId === undefined) return u16(0, 1, i);

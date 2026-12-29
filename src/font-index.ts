@@ -89,26 +89,35 @@ async function alternatesFor(cp: number): Promise<Map<number, string[]>> {
 export const seqKey = (seq: Seq) =>
   seq.filter((cp) => cp !== 0xfe0f).map((cp) => cp.toString(16).toUpperCase().padStart(4, '0')).join('-');
 
-export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
+/** The fonts that have every part of a sequence. */
+export async function publicFontsWith(seq: Seq): Promise<PublicFont[]> {
   const parts = requiredParts(seq);
   const [first = [], ...rest] = await Promise.all([...new Set(parts)].map(idsFor));
   const others = rest.map((ids) => new Set(ids));
   const ids = first.filter((id) => others.every((set) => set.has(id)));
   if (!ids.length) return [];
-  const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  const all = await getJson<PublicFont[]>('fonts.json', FAILURE);
+  return ids.map((id) => all[id]!);
+}
+
+/** The same fonts, with how each draws the sequence and its other shapes for a single character. */
+export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
+  const fonts = await publicFontsWith(seq);
+  if (!fonts.length) return [];
   if (isVariant(seq)) {
     const inTable = variantOf(seq) !== null;
-    return ids.map((id) => ({ font: fonts[id]!, support: inTable && fonts[id]!.noVariants ? 'base' : 'unchecked', alternates: [] }));
+    return fonts.map((font) => ({ font, support: inTable && font.noVariants ? 'base' : 'unchecked', alternates: [] }));
   }
   let single: Set<number> | null = null;
   if (isSequence(seq)) {
     const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];
     single = new Set(set ? expand(set) : []);
   }
-  const alternates = seq.length === 1 ? await alternatesFor(seq[0]!) : new Map<number, string[]>();
-  return ids.map((id) => ({
-    font: fonts[id]!,
-    support: !single || single.has(id) ? 'single' : 'pieces',
-    alternates: alternates.get(id) ?? [],
+  // The fonts are worth listing even if their alternate shapes can't be loaded.
+  const alternates = seq.length === 1 ? await alternatesFor(seq[0]!).catch(() => null) : new Map<number, string[]>();
+  return fonts.map((font) => ({
+    font,
+    support: !single || single.has(font.id) ? 'single' : 'pieces',
+    alternates: alternates && (alternates.get(font.id) ?? []),
   }));
 }

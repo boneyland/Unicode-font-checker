@@ -363,9 +363,16 @@ test('alternate shapes are listed under each font that has them', async ({ page 
     await downloads(page).getByLabel('Font name').fill(name);
     return downloads(page).getByRole('listitem').first();
   };
-  await expect(await only('fira code')).toContainText('Alternate shapes of 0: slashed; old-style');
+  // Not which others: fonts add, rename and drop them, and a refresh of the index must not break this.
+  await expect(await only('fira code')).toContainText(/Alternate shapes of 0: .*slashed/);
   await expect(await only('gnu unifont')).toContainText('GNU Unifont');
   await expect(await only('gnu unifont')).not.toContainText('Alternate shapes');
+});
+test('fonts are listed even if their alternate shapes fail to load', async ({ page }) => {
+  await page.route('**/alternates/*.json', (r) => r.abort());
+  await open(page, '0');
+  await expect(downloads(page)).toContainText('Alternate shapes could not be loaded.');
+  await expect(downloads(page).getByRole('listitem')).toHaveCount(50);
 });
 
 test('filtering fonts', async ({ page }) => {
