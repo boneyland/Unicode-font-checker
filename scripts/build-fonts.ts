@@ -14,6 +14,7 @@ import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
 import { alternatesOf, buildAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from './font-shards.ts';
 import { renameFont } from './rename-font.ts';
 import { CACHE, source, type SourceName } from './sources.ts';
+import { parseUnicodeData } from './ucd-parse.ts';
 
 const OUT = new URL('../public/data/', import.meta.url);
 const COVERAGE = new URL('../data/font-coverage.json', import.meta.url);
@@ -242,6 +243,12 @@ async function hasVariants(data: ArrayBuffer, has: (cp: number) => boolean): Pro
   return variants.some(({ base, selector }) => has(base) && changes(base, selector));
 }
 
+/** Read from the pinned Unicode data, because Node's own can be older and lack the newest marks. */
+const marks = [...parseUnicodeData(await readFile(`${await source('ucd')}/UnicodeData.txt`, 'utf8'))]
+  .filter(([, { category }]) => category.startsWith('M')).map(([cp]) => cp);
+if (!marks.length) throw new Error('No marks found');
+const marksAndJoiners = new Set([0x200c, 0x200d, ...marks]);
+
 const SLICES = `${CACHE}slices/`;
 const digest = (...parts: (string | Buffer)[]) => parts.reduce((h, p) => h.update(p), createHash('sha256')).digest('hex');
 const lockfile = await readFile(new URL('../package-lock.json', import.meta.url));
@@ -263,7 +270,7 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
   const original = await readFile((await source(self.source)) + self.path);
   const data = self.rename ? renameFont(original, self.rename, self.font.license) : original;
   const cps = await readCharacterMap(data);
-  const slices = sliceMembers(cps);
+  const slices = sliceMembers(cps, marksAndJoiners);
   await mkdir(new URL(`font-files/${self.slug}/`, OUT), { recursive: true });
   await mkdir(SLICES, { recursive: true });
   const fontKey = digest(lockfile, data);
@@ -275,7 +282,11 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
   const sequences = await drawnSequences(self.font.family, (cp) => all.has(cp), async () => new Uint8Array(data).buffer);
   // Checked rather than assumed, so that a later version with variants isn't said to have none.
   const variants = await hasVariants(new Uint8Array(data).buffer, (cp) => all.has(cp));
-  const font = { ...self.font, source: 'self' as const, file, slices: [...slices.keys()], ...(!variants && { noVariants: true }) };
+  const shared = toRanges(cps.filter((cp) => marksAndJoiners.has(cp)));
+  const font = {
+    ...self.font, source: 'self' as const, file, slices: [...slices.keys()],
+    ...(shared && { shared }), ...(!variants && { noVariants: true }),
+  };
   return { font, coverage: toRanges(cps), sequences, alternates: await alternatesIn(new Uint8Array(data).buffer, cps) };
 }
 

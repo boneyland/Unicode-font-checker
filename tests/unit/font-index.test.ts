@@ -108,9 +108,10 @@ test.each([
 ])('variantFor %j', (keys, want) => expect(variantFor(keys)).toBe(want));
 
 test('every slice of a font has all of its marks and joiners', () => {
-  const slices = sliceMembers([0x41, 0x301, 0x200d, 0x20d7, 0xfe0f, 0x4e2d]);
-  const shared = [0x301, 0x200d, 0x20d7, 0xfe0f];
+  // Which characters are marks is up to the caller: U+1ADE is too new for Node 22.
+  const shared = [0x301, 0x200d, 0x20d7, 0xfe0f, 0x1ade];
+  const slices = sliceMembers([0x41, ...shared, 0x4e2d], new Set([...shared, 0x302]));
   expect(slices.get(0)).toEqual([0x41, ...shared]);
   expect(slices.get(0x4e2d >> 10)).toEqual([0x4e2d, ...shared]);
-  expect([...slices.keys()].sort((a, b) => a - b)).toEqual([0, 0x8, 0x13, 0x3f]);
+  expect([...slices.keys()].sort((a, b) => a - b)).toEqual([0, 0x6, 0x8, 0x13, 0x3f]);
 });

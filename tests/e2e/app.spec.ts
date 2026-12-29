@@ -439,6 +439,17 @@ for (const [text, family] of [['👩🏽‍🚀', 'unifont upper'], ['❤️', '
     expect(await draws(preview)).toBe(true);
   });
 }
+test('a letter with a mark newer than the browser is drawn whole', async ({ page }) => {
+  await page.goto('./#0061-1ADE');
+  await downloads(page).getByLabel('Font name').fill('gnu unifont');
+  const preview = downloads(page).locator('.preview[data-state=ready]').first();
+  await expect(preview).toBeVisible();
+  const both = await preview.screenshot();
+  await preview.evaluate((el) => (el.firstElementChild!.textContent = 'a'));
+  const letter = await preview.screenshot();
+  expect(both.equals(letter)).toBe(false);
+  expect(await draws(preview)).toBe(true);
+});
 test('a GNU Unifont keycap is one image', async ({ page }) => {
   await open(page, '1️⃣');
   await downloads(page).getByLabel('Font name').fill('gnu unifont');
