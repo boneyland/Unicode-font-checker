@@ -24,9 +24,9 @@ test('styles group by family and broken fonts are skipped', async () => {
   expect(progress.at(-1)).toEqual([4, 4]);
   expect(set.skipped).toBe(1);
   expect(await set.match([0x2603])).toEqual([
-    { family: 'Alpha', color: false, support: 'single', alternates: [], styles: [{ name: 'Regular', postscriptName: 'Alpha-Regular' }] },
+    { family: 'Alpha', color: false, support: 'single', styles: [{ name: 'Regular', postscriptName: 'Alpha-Regular' }] },
     {
-      family: 'Beta', color: false, support: 'single', alternates: [],
+      family: 'Beta', color: false, support: 'single',
       styles: [{ name: 'Bold', postscriptName: 'Beta-Bold' }, { name: 'Regular', postscriptName: 'Beta-Regular' }],
     },
   ]);
@@ -115,22 +115,54 @@ test('variants drawn by shaping rules count too', async () => {
   expect((await set.match([0x41, 0xfe00]))[0]?.support).toBe('unchecked');
 });
 
-test('alternate shapes are listed for single characters', async () => {
-  const blob = vi.fn(async () => new Blob([new Uint8Array(alternatesFont([['zero', 1, 3], ['onum', 1, 4]]))]));
+const digits = (...features: Parameters<typeof alternatesFont>[0]) => new Blob([new Uint8Array(alternatesFont(features))]);
+const alternatesIn = async (set: Awaited<ReturnType<typeof scanLocalFonts>>, seq: number[], signal?: AbortSignal) =>
+  set.alternates((await set.match(seq))[0]!, seq, signal);
+
+test('alternate shapes are found for single characters, once', async () => {
+  const blob = vi.fn(async () => digits(['zero', 1, 3], ['onum', 1, 4]));
   install([{ ...font('Digits', 'Regular'), blob }]);
   const set = await scanLocalFonts(() => {});
-  expect((await set.match([0x30]))[0]?.alternates).toEqual(['slashed', 'old-style']);
-  expect((await set.match([0x31]))[0]?.alternates).toEqual([]);
-  expect((await set.match([0x30, 0x31]))[0]?.alternates).toEqual([]);
-  blob.mockRejectedValue(new Error('removed'));
-  expect((await set.match([0x30]))[0]).toMatchObject({ support: 'single', alternates: [] });
+  blob.mockRejectedValueOnce(new Error('busy'));
+  expect(await alternatesIn(set, [0x30])).toEqual([]);
+  expect(await alternatesIn(set, [0x30])).toEqual(['slashed', 'old-style']);
+  expect(await alternatesIn(set, [0x31])).toEqual([]);
+  expect(await alternatesIn(set, [0x30, 0x31])).toEqual([]);
+  blob.mockClear();
+  expect(await alternatesIn(set, [0x30])).toEqual(['slashed', 'old-style']);
+  expect(blob).not.toHaveBeenCalled();
 });
 
-test('fonts without alternate shapes are not read again for a single character', async () => {
-  const blob = vi.fn(async () => new Blob([new Uint8Array(alternatesFont([['tnum', 1, 3]]))]));
-  install([{ ...font('Digits', 'Regular'), blob }]);
+test('matching a single character reads no fonts, nor do alternate shapes of a font without any', async () => {
+  const blob = vi.fn(async () => digits(['zero', 1, 3]));
+  const plain = vi.fn(async () => digits(['tnum', 1, 3]));
+  install([{ ...font('Digits', 'Regular'), blob }, { ...font('Plain', 'Regular'), blob: plain }]);
   const set = await scanLocalFonts(() => {});
   blob.mockClear();
-  expect(await set.match([0x30])).toHaveLength(1);
+  plain.mockClear();
+  const matches = await set.match([0x30]);
+  expect(matches).toHaveLength(2);
+  expect(await set.alternates(matches[1]!, [0x30])).toEqual([]);
   expect(blob).not.toHaveBeenCalled();
+  expect(plain).not.toHaveBeenCalled();
+});
+
+test('alternate shapes come from the style that the preview shows', async () => {
+  install([font('Digits', 'Italic', digits(['onum', 1, 3])), font('Digits', 'Regular', digits(['zero', 1, 3]))]);
+  expect(await alternatesIn(await scanLocalFonts(() => {}), [0x30])).toEqual(['slashed']);
+});
+
+test('a cancelled search for alternate shapes reads no more fonts', async () => {
+  const blob = vi.fn(async () => digits(['zero', 1, 3]));
+  install(['One', 'Two'].map((family) => ({ ...font(family, 'Regular'), blob })));
+  const set = await scanLocalFonts(() => {});
+  const matches = await set.match([0x30]);
+  blob.mockClear();
+  const controller = new AbortController();
+  const found = matches.map((m) => set.alternates(m, [0x30], controller.signal).catch((e: Error) => e.name));
+  controller.abort();
+  expect(await Promise.all(found)).toEqual(['AbortError', 'AbortError']);
+  expect(blob).not.toHaveBeenCalled();
+  // Later searches still work.
+  expect(await set.alternates(matches[0]!, [0x30])).toEqual(['slashed']);
 });

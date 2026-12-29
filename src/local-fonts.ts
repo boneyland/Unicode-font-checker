@@ -18,7 +18,13 @@ export interface LocalFontSet {
   skipped: number;
   /** Stops reading fonts, and rejects, once the signal is aborted. */
   match(seq: Seq, signal?: AbortSignal): Promise<LocalMatch[]>;
+  /** Names a matching font's other shapes for a single character. Reads the font, so ask only for fonts that are shown. */
+  alternates(match: LocalMatch, seq: Seq, signal?: AbortSignal): Promise<string[]>;
 }
+
+/** The style that stands for a family: its regular one, or else the first. */
+export const plainStyle = (styles: LocalMatch['styles']) =>
+  styles.find((s) => /^(regular|book|roman|normal)$/i.test(s.name)) ?? styles[0]!;
 
 export const localFontsSupported = () => typeof globalThis.queryLocalFonts === 'function';
 
@@ -34,11 +40,11 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
   // Chrome returns an empty list when the site is blocked.
   if (!list.length) throw new Error('permission-denied');
 
-  const faces: { data: FontData; face: Face }[] = [];
+  const faces: { data: FontData; face: Face; alternates: Map<number, string[]> }[] = [];
   let skipped = 0;
   for (const [i, data] of list.entries()) {
     try {
-      faces.push({ data, face: await openFace(await data.blob(), data.postscriptName) });
+      faces.push({ data, face: await openFace(await data.blob(), data.postscriptName), alternates: new Map() });
     } catch {
       skipped++;
     }
@@ -67,14 +73,21 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
     }
   }
 
-  async function alternatesOf({ data, face }: (typeof faces)[number], seq: Seq): Promise<string[]> {
-    if (seq.length !== 1 || !face.features.some(changesShape)) return [];
+  async function alternatesOf({ data, face, alternates }: (typeof faces)[number], cp: number): Promise<string[]> {
+    const known = alternates.get(cp);
+    if (known) return known;
     try {
-      return (await openAlternates(await face.shapingFont(await data.blob()))).of(seq[0]!);
+      const found = (await openAlternates(await face.shapingFont(await data.blob(), true))).of(cp);
+      alternates.set(cp, found);
+      return found;
     } catch {
       return [];
     }
   }
+
+  const itemOf = new WeakMap<LocalMatch['styles'][number], (typeof faces)[number]>();
+  /** Fonts are read one at a time, because several large ones at once could fill the memory. */
+  let queue: Promise<unknown> = Promise.resolve();
 
   return {
     skipped,
@@ -84,18 +97,28 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
       for (const item of faces) {
         if (!parts.every(item.face.has)) continue;
         const style = { name: item.data.style, postscriptName: item.data.postscriptName };
+        itemOf.set(style, item);
         const known = families.get(item.data.family);
         if (known) {
           known.styles.push(style);
           continue;
         }
-        // Styles of a family share their sequences and alternate shapes, so shaping one is enough.
+        // Styles of a family share their sequences, so shaping one is enough.
         const support = await supportOf(item, seq);
-        const alternates = await alternatesOf(item, seq);
         signal?.throwIfAborted();
-        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support, alternates });
+        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support });
       }
       return [...families.values()];
+    },
+    async alternates({ styles }, seq, signal) {
+      const item = itemOf.get(plainStyle(styles))!;
+      if (seq.length !== 1 || !item.face.features.some(changesShape)) return [];
+      const found = queue.then(() => {
+        signal?.throwIfAborted();
+        return alternatesOf(item, seq[0]!);
+      });
+      queue = found.catch(() => {});
+      return found;
     },
   };
 }

@@ -363,7 +363,7 @@ test('alternate shapes are listed under each font that has them', async ({ page 
     await downloads(page).getByLabel('Font name').fill(name);
     return downloads(page).getByRole('listitem').first();
   };
-  await expect(await only('fira code')).toContainText('Alternate shapes of 0: slashed, old-style');
+  await expect(await only('fira code')).toContainText('Alternate shapes of 0: slashed; old-style');
   await expect(await only('gnu unifont')).toContainText('GNU Unifont');
   await expect(await only('gnu unifont')).not.toContainText('Alternate shapes');
 });
@@ -538,7 +538,7 @@ test.describe('installed fonts', () => {
     }, digits);
     await open(page, '0');
     await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
-    await expect(installed(page).getByRole('listitem')).toContainText('Alternate shapes of 0: slashed, old-style');
+    await expect(installed(page).getByRole('listitem')).toContainText('Alternate shapes of 0: slashed; old-style');
   });
   test('quick changes leave no outdated checks running', async ({ page }) => {
     await page.route('**/installed.ttf', (r) => r.fulfill({ body: DEJAVU }));

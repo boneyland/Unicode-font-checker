@@ -70,7 +70,6 @@ export interface LocalMatch {
   styles: { name: string; postscriptName: string }[];
   color: boolean;
   support: Support;
-  alternates: string[];
 }
 
 export interface SearchHit {

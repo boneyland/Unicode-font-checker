@@ -22,6 +22,7 @@ const DOWNLOAD = 'https://fonts.google.com/download/list?family=';
 const CONCURRENCY = 6;
 const TRIES = 3;
 const MAX_DROP = 0.05;
+const MAX_UNREAD = 0.05;
 const LICENSES: Record<string, string> = { ofl: 'SIL Open Font License 1.1', apache2: 'Apache License 2.0', ufl: 'Ubuntu Font License 1.0' };
 
 interface Family {
@@ -86,10 +87,15 @@ async function alternatesIn(data: ArrayBuffer, cps: number[]): Promise<Record<st
   const blob = new Blob([data]);
   const face = await openFace(blob);
   if (!face.features.some(changesShape)) return {};
-  const { labels, of } = await openAlternates(await face.shapingFont(blob));
-  const found = new Map(labels.map((label) => [label, [] as number[]]));
-  for (const cp of cps) for (const label of of(cp)) found.get(label)!.push(cp);
-  return Object.fromEntries([...found].filter(([, chars]) => chars.length).map(([label, chars]) => [label, toRanges(chars)]));
+  const { labels, of } = await openAlternates(await face.shapingFont(blob, true));
+  const found = new Map<string, number[]>();
+  for (const cp of cps) {
+    for (const label of of(cp)) {
+      if (!found.has(label)) found.set(label, []);
+      found.get(label)!.push(cp);
+    }
+  }
+  return Object.fromEntries(labels().map((label) => [label, toRanges(found.get(label)!)]));
 }
 
 interface ListItem {
@@ -99,7 +105,7 @@ interface ListItem {
   colorCapabilities?: string[];
 }
 
-async function fetchFamily(item: ListItem): Promise<Family> {
+async function fetchFamily(item: ListItem, previous: Family | undefined, unread: string[]): Promise<Family> {
   const text = await (await get(`${LIST}/${encodeURIComponent(item.family)}`)).text();
   const detail = parseGuarded(text) as { coverage?: Record<string, string>; license?: string };
   const subsets = Object.values(detail.coverage ?? {}).filter(Boolean);
@@ -110,7 +116,14 @@ async function fetchFamily(item: ListItem): Promise<Family> {
     ? subsets.flatMap(parseCoverage).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
     : await readCharacterMap(await fontFile(item.family, variant));
   if (!cps.length) throw new Error(`No characters in ${item.family}`);
-  const alternates = await alternatesIn(await downloadedFile(item.family), [...new Set(cps)]);
+  let alternates = previous?.alternates ?? {};
+  try {
+    alternates = await alternatesIn(await downloadedFile(item.family), [...new Set(cps)]);
+  } catch (e) {
+    // The font is still worth listing, with what the last refresh found.
+    unread.push(item.family);
+    console.warn(`${item.family}: alternate shapes not refreshed: ${(e as Error).message}`);
+  }
   return {
     family: item.family,
     category: item.category,
@@ -154,16 +167,19 @@ async function refresh(): Promise<Coverage> {
   if (previous && list.length < previous.families.length * (1 - MAX_DROP)) {
     throw new Error(`Google Fonts shrank from ${previous.families.length} to ${list.length} families`);
   }
+  const known = new Map(previous?.families.map((f) => [f.family, f]));
+  const unread: string[] = [];
   const families: Family[] = [];
   let next = 0;
   const work = async () => {
     while (next < list.length) {
       const i = next++;
-      families[i] = await fetchFamily(list[i]);
+      families[i] = await fetchFamily(list[i], known.get(list[i].family), unread);
       if ((i + 1) % 400 === 0) console.log(`${i + 1} of ${list.length} families`);
     }
   };
   await Promise.all(Array.from({ length: CONCURRENCY }, work));
+  if (unread.length > list.length * MAX_UNREAD) throw new Error(`Could not read the alternate shapes of ${unread.length} families`);
   families.sort((a, b) => (a.family < b.family ? -1 : 1));
   const sequences = await shapeEmoji(families);
   // One family per line keeps the monthly diffs readable.

@@ -8,14 +8,18 @@ export interface Face {
   hasVariant(cp: number, selector: number): boolean;
   /** The tags of the font's GSUB features, which swap glyphs for others. */
   features: string[];
-  /** A small font with only what shaping text needs. Pictures and outlines can take 100 MB or more. */
-  shapingFont(blob: Blob): Promise<ArrayBuffer>;
+  /**
+   * A small font with only what shaping text needs. Pictures and outlines can take 100 MB or more, so outlines are only
+   * there if asked for, and if the font is not too large with them. A color font's are left out: they are not what it draws.
+   */
+  shapingFont(blob: Blob, outlines?: boolean): Promise<ArrayBuffer>;
 }
 
 const COLOR_TABLES = ['COLR', 'CBDT', 'sbix', 'SVG '];
 const SHAPING_TABLES = [
   'GDEF', 'GPOS', 'GSUB', 'OS/2', 'cmap', 'feat', 'head', 'hhea', 'hmtx', 'kern', 'kerx', 'maxp', 'morx', 'mort', 'name', 'trak',
 ];
+const OUTLINE_TABLES = ['CFF ', 'CFF2', 'glyf', 'loca'];
 const SIGNATURES = [0x00010000, 0x4f54544f /* OTTO */, 0x74727565 /* true */];
 const COLLECTION = 0x74746366; /* ttcf */
 
@@ -93,10 +97,14 @@ function postscriptNames(name: DataView, ids: number[]): string[] {
   return out;
 }
 
-async function shapingFont(blob: Blob, tables: Tables): Promise<ArrayBuffer> {
-  const kept = [...tables].filter(([tag]) => SHAPING_TABLES.includes(tag)).sort(([a], [b]) => (a < b ? -1 : 1));
+const isColor = (tables: Tables) => COLOR_TABLES.some((t) => tables.has(t));
+
+async function shapingFont(blob: Blob, tables: Tables, outlines = false): Promise<ArrayBuffer> {
+  const wanted = outlines && !isColor(tables) ? [...SHAPING_TABLES, ...OUTLINE_TABLES] : SHAPING_TABLES;
+  const kept = [...tables].filter(([tag]) => wanted.includes(tag)).sort(([a], [b]) => (a < b ? -1 : 1));
   const aligned = (n: number) => (n + 3) & ~3;
   const size = kept.reduce((sum, [, t]) => sum + aligned(t.length), 12 + kept.length * 16);
+  if (size > MAX_SHAPING_BYTES && outlines) return shapingFont(blob, tables);
   if (size > MAX_SHAPING_BYTES) throw new Error('Font too large to shape');
   const bytes = new Uint8Array(size);
   const view = new DataView(bytes.buffer);
@@ -244,11 +252,11 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
   const ranges = charactersOf(cmap).sort((a, b) => a[0] - b[0]);
   return {
     index,
-    color: COLOR_TABLES.some((t) => tables.has(t)),
+    color: isColor(tables),
     hasVariantTable: variants !== null,
     hasVariant: (cp, selector) => variants !== null && listsVariant(variants, cp, selector),
     features: await featureTags(blob, tables),
-    shapingFont: (source) => shapingFont(source, tables),
+    shapingFont: (source, outlines) => shapingFont(source, tables, outlines),
     has(cp) {
       let lo = 0;
       let hi = ranges.length - 1;

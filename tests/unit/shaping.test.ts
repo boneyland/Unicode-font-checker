@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from 'vitest';
 import { source } from '../../scripts/sources.ts';
 import { drawsAsOne, openAlternates } from '../../src/shaping.ts';
-import { alternatesFont } from './make-font.ts';
+import { alternatesFont, type Box } from './make-font.ts';
 
 const bytes = async () => new Uint8Array(await readFile(`${await source('dejavu')}/DejaVuSans.ttf`)).buffer;
 
@@ -30,11 +30,12 @@ test('alternate shapes of a character are named', async () => {
     [[256, 'Round  zero'], [257, 'SS02']],
   );
   const alternates = await openAlternates(new Uint8Array(font).buffer);
+  expect(alternates.labels()).toEqual([]);
   expect(alternates.of(0x30)).toEqual(['slashed', 'old-style', 'Round zero', 'stylistic set 2']);
   // Widths and fractions are not other shapes of one character.
   expect(alternates.of(0x31)).toEqual(['character variant 3']);
   expect(alternates.of(0x32)).toEqual([]);
-  expect(alternates.labels).toEqual(['slashed', 'old-style', 'character variant 3', 'Round zero', 'stylistic set 2']);
+  expect(alternates.labels()).toEqual(['slashed', 'old-style', 'character variant 3', 'Round zero', 'stylistic set 2']);
 });
 
 test('one shape reached in several ways is named once', async () => {
@@ -45,4 +46,45 @@ test('one shape reached in several ways is named once', async () => {
 test('a font without such features has no alternate shapes', async () => {
   const font = alternatesFont([['tnum', 1, 3]]);
   expect((await openAlternates(new Uint8Array(font).buffer)).of(0x30)).toEqual([]);
+});
+
+const shapesOf = async (cp: number, ...args: Parameters<typeof alternatesFont>) =>
+  (await openAlternates(new Uint8Array(alternatesFont(...args)).buffer)).of(cp);
+
+test("names that are not the feature's own are not used", async () => {
+  // Id 0 means "no name", but leads to the copyright notice.
+  expect(await shapesOf(0x30, [['ss01', 1, 3, 0]], [[0, 'Copyright 2020']])).toEqual(['stylistic set 1']);
+  // Ids that are out of date lead to the names of styles and axes. The test font is named "Digits".
+  const names = ['ExtraLight', 'Bold Italic', 'Weight', 'Digits-Light', 'Light trap'];
+  expect(await shapesOf(0x30, names.map((_, i) => [`ss0${i + 1}`, 1, i + 3, 256 + i]), names.map((name, i) => [256 + i, name])))
+    .toEqual(['stylistic set 1', 'stylistic set 2', 'stylistic set 3', 'stylistic set 4', 'Light trap']);
+});
+
+test('a character variant can offer several shapes', async () => {
+  expect(await shapesOf(0x30, [['cv01', 1, [3, 4, 5]]])).toEqual(['character variant 1', 'character variant 1 (2)', 'character variant 1 (3)']);
+  expect(await shapesOf(0x30, [['cv01', 1, [3, 4], 256, [257, 2]]], [[256, 'Naught'], [257, 'Dotted'], [258, 'Open']])).toEqual(['Naught: Dotted', 'Naught: Open']);
+  // The first choice can be the usual shape.
+  expect(await shapesOf(0x30, [['cv01', 1, [1, 4], 0, [257, 2]]], [[257, 'Plain'], [258, 'Open']])).toEqual(['Open']);
+});
+
+test('features that a font has only for Latin text count for digits', async () => {
+  expect(await shapesOf(0x30, [['ss01', 1, 3], ['zero', 1, 4]], [], { latin: ['zero'] })).toEqual(['slashed', 'stylistic set 1']);
+});
+
+test("a shape's own name replaces a number, whichever feature it comes from", async () => {
+  expect(await shapesOf(0x30, [['cv05', 1, 3], ['cv06', 1, 4], ['ss01', 1, 3, 256]], [[256, 'Round zero']])).toEqual(['character variant 6', 'Round zero']);
+});
+
+test('shapes that look the same are one shape', async () => {
+  const zero: Box = [50, 0, 550, 700];
+  const boxes: Box[] = [null, zero, zero, [80, 0, 580, 700], [50, 0, 530, 700], [50, 0, 550, 500], [50, 0, 530, 700], zero];
+  // A moved copy, then a slightly narrower one, which is no other figure style, then a real old-style one.
+  expect(await shapesOf(0x30, [['ss01', 1, 3]], [], { boxes })).toEqual([]);
+  expect(await shapesOf(0x30, [['lnum', 1, 4], ['onum', 1, 5]], [], { boxes })).toEqual(['old-style']);
+  // Two glyphs with one look.
+  expect(await shapesOf(0x30, [['ss01', 1, 4], ['ss02', 1, 6]], [], { boxes })).toEqual(['stylistic set 1']);
+});
+
+test('a blank character has no other shapes', async () => {
+  expect(await shapesOf(0x20, [['ss01', 1, 3]], [], { zero: 0x20 })).toEqual([]);
 });

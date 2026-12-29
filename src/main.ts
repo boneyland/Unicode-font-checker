@@ -61,11 +61,11 @@ async function showLocal(s: Subject, container: HTMLElement) {
     draw(localState);
     return;
   }
-  draw({ state: 'ready', set: localFonts, matches: null });
   localCheck.abort();
   const { signal } = (localCheck = new AbortController());
+  draw({ state: 'ready', set: localFonts, matches: null, signal });
   try {
-    draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq, signal) });
+    draw({ state: 'ready', set: localFonts, matches: await localFonts.match(s.seq, signal), signal });
   } catch (e) {
     if (!signal.aborted) throw e;
   }

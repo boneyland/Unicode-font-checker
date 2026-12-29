@@ -7,22 +7,27 @@ const isTag = (cp: number) => cp >= 0xe0020 && cp <= 0xe007f;
 const REMOVE_DEFAULT_IGNORABLES = 8;
 
 /** Opens a font once so that many sequences can be shaped with it. */
-async function openGlyphs(data: ArrayBuffer) {
+async function openFont(data: ArrayBuffer) {
   const hb = await import('harfbuzzjs');
-  const font = new hb.Font(new hb.Face(new hb.Blob(data)));
-  return (seq: Seq, features?: Feature[]) => {
-    const buffer = new hb.Buffer();
+  const face = new hb.Face(new hb.Blob(data));
+  const font = new hb.Font(face);
+  // Reused, because a buffer is only freed once the page is idle, and an index build shapes a million times in one go.
+  const buffer = new hb.Buffer();
+  const glyphsOf = (seq: Seq, features?: Feature[], script?: string) => {
+    buffer.reset();
     buffer.addText(seqToString(seq));
     buffer.setFlags(REMOVE_DEFAULT_IGNORABLES);
+    if (script) buffer.setScript(script);
     buffer.guessSegmentProperties();
     hb.shape(font, buffer, features);
     return buffer.getGlyphInfosAndPositions();
   };
+  return { hb, face, font, glyphsOf };
 }
 
 /** Tells whether a font draws a sequence as one image. */
 export async function openShaper(data: ArrayBuffer): Promise<(seq: Seq) => boolean> {
-  const glyphsOf = await openGlyphs(data);
+  const { glyphsOf } = await openFont(data);
   return (seq) => {
     const glyphs = glyphsOf(seq);
     if (!glyphs.length || glyphs.some((g) => g.codepoint === 0)) return false;
@@ -43,7 +48,7 @@ export async function drawsAsOne(data: ArrayBuffer, seq: Seq): Promise<boolean> 
 
 /** Tells whether a variant selector changes how a font draws a character. */
 export async function openVariantShaper(data: ArrayBuffer): Promise<(base: number, selector: number) => boolean> {
-  const glyphsOf = await openGlyphs(data);
+  const { glyphsOf } = await openFont(data);
   const ids = (seq: Seq) => glyphsOf(seq).map((g) => g.codepoint).join();
   return (base, selector) => ids([base, selector]) !== ids([base]);
 }
@@ -62,49 +67,139 @@ const orderOf = (tag: string) => SHAPE_FEATURES.findIndex(([pattern]) => pattern
 
 export const changesShape = (tag: string) => orderOf(tag) !== -1;
 
+/** Where a font's own names start. Lower ids are for its copyright, family and so on, and 0 also means "no name". */
+const FIRST_OWN_NAME = 256;
+/** Some fonts' label ids are out of date and lead to the names of the font's styles instead. */
+const STYLE_NAME =
+  /^((extra|ultra|semi|demi)[- ]?)?(thin|light|regular|normal|book|medium|bold|black|heavy|italic|oblique|roman|weight|width|slant|optical size)( italic)?$/i;
+/** Far more shapes than any character variant offers. */
+const MAX_VALUE = 100;
+
 export interface Alternates {
-  /** Every label that a character can have, in order. */
-  labels: string[];
   /** Names the other shapes that the font has for a character. */
   of(cp: number): string[];
+  /** Every name given so far, in order. */
+  labels(): string[];
 }
 
+/** Names a character's other shapes. Those that look the same are told apart only if the font has no outlines. */
 export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
-  const hb = await import('harfbuzzjs');
-  const face = new hb.Face(new hb.Blob(data));
-  const names = new Map<string, string>();
+  const { hb, face, font, glyphsOf } = await openFont(data);
+  type Glyphs = ReturnType<typeof glyphsOf>;
+  const ownPrefix = `${face.getName(6, 'en').split('-', 1)[0]}-`;
+  const nameOf = (id: number | undefined) => {
+    if (id === undefined || id < FIRST_OWN_NAME) return '';
+    const name = face.getName(id, 'en').replace(/\s+/g, ' ').trim();
+    // Some fonts give the tag itself as the name.
+    return changesShape(name.toLowerCase()) || STYLE_NAME.test(name) || name.startsWith(ownPrefix) ? '' : name;
+  };
+
+  const named = new Map<string, { name: string; values: string[] }>();
   for (const [i, tag] of face.getTableFeatureTags('GSUB').entries()) {
     // The same feature is there once for each script, and may have a name only in some.
-    if (!changesShape(tag) || names.get(tag)) continue;
-    const id = face.getFeatureNameIds('GSUB', i)?.uiLabelNameId;
-    const name = id === undefined ? '' : face.getName(id, 'en').replace(/\s+/g, ' ').trim();
-    // Some fonts give the tag itself as the name.
-    names.set(tag, changesShape(name.toLowerCase()) ? '' : name);
+    if (!changesShape(tag) || named.get(tag)?.name) continue;
+    const ids = face.getFeatureNameIds('GSUB', i);
+    named.set(tag, { name: nameOf(ids?.uiLabelNameId), values: (ids?.paramUiLabelNameIds ?? []).map(nameOf) });
   }
-  const features = [...names]
+  const features = [...named]
     .sort(([a], [b]) => orderOf(a) - orderOf(b) || (a < b ? -1 : 1))
-    .map(([tag, name]) => ({
+    .map(([tag, { name, values }]) => ({
+      tag, name, values,
       label: name || SHAPE_FEATURES[orderOf(tag)]![1](parseInt(tag.slice(2), 10)),
-      on: [new hb.Feature(tag)],
+      numbered: !name && /\d$/.test(tag),
+      // Only character variants offer a choice of several shapes.
+      last: tag.startsWith('cv') ? MAX_VALUE : 1,
     }));
-  if (!features.length) return { labels: [], of: () => [] };
+  if (!features.length) return { labels: () => [], of: () => [] };
 
-  const glyphsOf = await openGlyphs(data);
-  const ids = (cp: number, on?: Feature[]) => glyphsOf([cp], on).map((g) => g.codepoint);
+  const scripts = face.getTableScriptTags('GSUB');
+  const onlyDefault = [undefined];
+  // Digits and punctuation have no script, so features that the font has only for Latin text need asking for.
+  const withLatin = scripts.includes('DFLT') && scripts.includes('latn') ? [undefined, 'Latn'] : onlyDefault;
+
+  const idsOf = (glyphs: Glyphs) => glyphs.map((g) => g.codepoint).join();
+  /** The outline, wherever it sits, so that a copy with other spacing is the same shape. */
+  const lookOf = (glyphs: Glyphs) => {
+    let pen = 0;
+    const path = glyphs.flatMap((g) => {
+      const x = pen + (g.xOffset ?? 0);
+      pen += g.xAdvance ?? 0;
+      return font.glyphToJson(g.codepoint).map(({ type, values }) => ({ type, values: values.map((v, i) => v + (i % 2 ? (g.yOffset ?? 0) : x)) }));
+    });
+    if (!path.length) return { key: idsOf(glyphs), heights: null };
+    const heights = path.flatMap(({ values }) => values.filter((_, i) => i % 2));
+    const left = path.reduce((min, { values }) => values.reduce((m, v, i) => (i % 2 ? m : Math.min(m, v)), min), Infinity);
+    return {
+      key: path.map(({ type, values }) => type + values.map((v, i) => (i % 2 ? v : v - left)).join()).join(''),
+      heights: { top: Math.max(...heights), bottom: Math.min(...heights) },
+    };
+  };
+  type Look = ReturnType<typeof lookOf>;
+  /** Old-style and lining figures differ in height. Some fonts swap in a copy that is only a little wider or narrower. */
+  const isSameFigure = (a: Look, b: Look) =>
+    a.heights !== null && b.heights !== null &&
+    Math.max(Math.abs(a.heights.top - b.heights.top), Math.abs(a.heights.bottom - b.heights.bottom)) <= face.upem / 100;
+
+  interface Shape {
+    label: string;
+    numbered: boolean;
+    order: number;
+  }
+  const order = new Map<string, number>();
+  const describe = (feature: (typeof features)[number], value: number): Shape => {
+    const own = feature.values[value - 1];
+    const label = own ? (feature.name ? `${feature.name}: ${own}` : own) : value === 1 ? feature.label : `${feature.label} (${value})`;
+    // Two features can share a label, and then share the place of the first.
+    const place = features.findIndex((f) => f.label === feature.label) * (MAX_VALUE + 1) + value;
+    return { label, numbered: feature.numbered && !own, order: place };
+  };
+
   return {
-    labels: [...new Set(features.map((f) => f.label))],
+    labels: () => [...order].sort(([, a], [, b]) => a - b).map(([label]) => label),
     of(cp) {
-      const usual = ids(cp);
-      if (!usual.length || usual.includes(0)) return [];
-      const seen = new Set([usual.join()]);
-      const labels = new Set<string>();
-      for (const { label, on } of features) {
-        const shape = ids(cp, on).join();
-        if (seen.has(shape)) continue;
-        seen.add(shape);
-        labels.add(label);
+      const char = String.fromCodePoint(cp);
+      if (/^\p{White_Space}$/u.test(char)) return [];
+      const usual = (/^\p{Script=Common}$/u.test(char) ? withLatin : onlyDefault).map((script) => ({ script, glyphs: glyphsOf([cp], [], script) }));
+      if (usual.some(({ glyphs }) => !glyphs.length || glyphs.some((g) => g.codepoint === 0))) return [];
+      const seenIds = new Map<string, Shape | null>(usual.map(({ glyphs }) => [idsOf(glyphs), null]));
+      let looks: Map<string, Shape | null> | undefined;
+      let usualLooks: Look[] = [];
+      const shapes = new Set<Shape>();
+      for (const feature of features) {
+        for (const { script, glyphs: plain } of usual) {
+          let previous = idsOf(plain);
+          for (let value = 1; value <= feature.last; value++) {
+            const glyphs = glyphsOf([cp], [new hb.Feature(feature.tag, value)], script);
+            const ids = idsOf(glyphs);
+            if (ids === previous && value >= feature.values.length) break;
+            previous = ids;
+            if (!seenIds.has(ids)) {
+              // Outlines are slow to compare, and most features leave most characters alone.
+              if (!looks) {
+                usualLooks = usual.map((u) => lookOf(u.glyphs));
+                looks = new Map(usualLooks.map((l) => [l.key, null]));
+              }
+              const look = lookOf(glyphs);
+              if (/^[ol]num$/.test(feature.tag) && usualLooks.some((l) => isSameFigure(l, look))) continue;
+              if (!looks.has(look.key)) {
+                const shape = describe(feature, value);
+                shapes.add(shape);
+                looks.set(look.key, shape);
+              }
+              seenIds.set(ids, looks.get(look.key)!);
+            }
+            const known = seenIds.get(ids);
+            // A name says more than a number, whichever feature it comes from.
+            if (known?.numbered) {
+              const other = describe(feature, value);
+              if (!other.numbered) Object.assign(known, other);
+            }
+          }
+        }
       }
-      return [...labels];
+      const found = [...shapes].sort((a, b) => a.order - b.order);
+      for (const { label, order: at } of found) order.set(label, Math.min(at, order.get(label) ?? Infinity));
+      return [...new Set(found.map(({ label }) => label))];
     },
   };
 }
