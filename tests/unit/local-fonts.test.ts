@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { source } from '../../scripts/sources.ts';
-import { faceWith, LETTERS, shapedVariantFont, VARIANTS } from './make-font.ts';
+import { alternatesFont, faceWith, LETTERS, shapedVariantFont, VARIANTS } from './make-font.ts';
 import { localFontsSupported, scanLocalFonts } from '../../src/local-fonts.ts';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -24,9 +24,9 @@ test('styles group by family and broken fonts are skipped', async () => {
   expect(progress.at(-1)).toEqual([4, 4]);
   expect(set.skipped).toBe(1);
   expect(await set.match([0x2603])).toEqual([
-    { family: 'Alpha', color: false, support: 'single', styles: [{ name: 'Regular', postscriptName: 'Alpha-Regular' }] },
+    { family: 'Alpha', color: false, support: 'single', alternates: [], styles: [{ name: 'Regular', postscriptName: 'Alpha-Regular' }] },
     {
-      family: 'Beta', color: false, support: 'single',
+      family: 'Beta', color: false, support: 'single', alternates: [],
       styles: [{ name: 'Bold', postscriptName: 'Beta-Bold' }, { name: 'Regular', postscriptName: 'Beta-Regular' }],
     },
   ]);
@@ -113,4 +113,24 @@ test('variants drawn by shaping rules count too', async () => {
   expect((await set.match([0x41, 0xfe01]))[0]?.support).toBe('base');
   blob.mockRejectedValue(new Error('removed'));
   expect((await set.match([0x41, 0xfe00]))[0]?.support).toBe('unchecked');
+});
+
+test('alternate shapes are listed for single characters', async () => {
+  const blob = vi.fn(async () => new Blob([new Uint8Array(alternatesFont([['zero', 1, 3], ['onum', 1, 4]]))]));
+  install([{ ...font('Digits', 'Regular'), blob }]);
+  const set = await scanLocalFonts(() => {});
+  expect((await set.match([0x30]))[0]?.alternates).toEqual(['slashed', 'old-style']);
+  expect((await set.match([0x31]))[0]?.alternates).toEqual([]);
+  expect((await set.match([0x30, 0x31]))[0]?.alternates).toEqual([]);
+  blob.mockRejectedValue(new Error('removed'));
+  expect((await set.match([0x30]))[0]).toMatchObject({ support: 'single', alternates: [] });
+});
+
+test('fonts without alternate shapes are not read again for a single character', async () => {
+  const blob = vi.fn(async () => new Blob([new Uint8Array(alternatesFont([['tnum', 1, 3]]))]));
+  install([{ ...font('Digits', 'Regular'), blob }]);
+  const set = await scanLocalFonts(() => {});
+  blob.mockClear();
+  expect(await set.match([0x30])).toHaveLength(1);
+  expect(blob).not.toHaveBeenCalled();
 });

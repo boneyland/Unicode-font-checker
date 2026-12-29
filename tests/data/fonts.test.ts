@@ -47,6 +47,14 @@ test('variants: GNU Unifont and DejaVu Sans have none, and Google Fonts are not 
   expect((await matches('\u2268\ufe00')).get('DejaVu Sans')?.support).toBe('base');
   expect((await matches('\u1820\u180b')).get('GNU Unifont')?.support).toBe('unchecked');
 });
+test('alternate shapes come from the files that people download', async () => {
+  const zero = await matches('0');
+  expect(zero.get('Fira Code')?.alternates).toEqual(['slashed', 'old-style']);
+  expect(zero.get('Roboto')?.alternates).toContain('old-style');
+  expect(zero.get('Inter')?.alternates).toContain('slashed');
+  expect((await matches('a')).get('Inter')?.alternates).toEqual(['Single-story a']);
+  expect(zero.get('GNU Unifont')?.alternates).toEqual([]);
+});
 test('A', async () => expect((await matches('A')).has('Roboto')).toBe(true));
 test('中', async () => {
   const m = await matches('中');

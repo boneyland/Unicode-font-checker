@@ -72,3 +72,24 @@ export function remapped(file: Uint8Array, glyphOf: (cp: number) => number, look
   out.writeUInt32BE(cmap.length, entry + 12);
   return out;
 }
+
+type AlternateFeature = [tag: string, from: number, to: number, nameId?: number];
+
+/** The digits 0 and 1 as glyphs 1 and 2, with GSUB features that each swap one glyph for another. */
+export function alternatesFont(features: AlternateFeature[], moreNames: [id: number, text: string][] = []): number[] {
+  const sorted = features.toSorted(([a], [b]) => (a < b ? -1 : 1));
+  const n = sorted.length;
+  const all = sorted.map((_, i) => i);
+  const scripts = [...u16(1), ...ascii('DFLT'), ...u16(8), ...u16(4, 0), ...u16(0, 0xffff, n, ...all)];
+  const tables = sorted.map(([, , , nameId], i) => (nameId === undefined ? u16(0, 1, i) : u16(6, 1, i, 0, nameId)));
+  const offsetsOf = (parts: number[][], start: number) => parts.map((_, i) => start + parts.slice(0, i).flat().length);
+  const featureAt = offsetsOf(tables, 2 + n * 6);
+  const featureList = [...u16(n), ...sorted.flatMap(([tag], i) => [...ascii(tag), ...u16(featureAt[i]!)]), ...tables.flat()];
+  const lookups = sorted.map(([, from, to]) => [...u16(1, 0, 1, 8), ...u16(2, 8, 1, to), ...u16(1, 1, from)]);
+  const lookupList = [...u16(n, ...offsetsOf(lookups, 2 + n * 2)), ...lookups.flat()];
+  const featuresAt = 10 + scripts.length;
+  return faceWith([[3, 10, [...u16(12, 0), ...u32(28, 0, 1), ...u32(0x30, 0x31, 1)]]], 'Digits', 0, [
+    ['GSUB', [...u16(1, 0, 10, featuresAt, featuresAt + featureList.length), ...scripts, ...featureList, ...lookupList]],
+    ['maxp', [...u32(0x00005000), ...u16(10)]],
+  ], moreNames);
+}

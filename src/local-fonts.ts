@@ -1,6 +1,6 @@
 import { isSequence, isVariant, requiredParts, variantOf } from './font-index.ts';
 import { openFace, type Face } from './sfnt.ts';
-import { drawsAsOne, openVariantShaper } from './shaping.ts';
+import { changesShape, drawsAsOne, openAlternates, openVariantShaper } from './shaping.ts';
 import type { LocalMatch, Seq, Support } from './types.ts';
 
 interface FontData {
@@ -67,6 +67,15 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
     }
   }
 
+  async function alternatesOf({ data, face }: (typeof faces)[number], seq: Seq): Promise<string[]> {
+    if (seq.length !== 1 || !face.features.some(changesShape)) return [];
+    try {
+      return (await openAlternates(await face.shapingFont(await data.blob()))).of(seq[0]!);
+    } catch {
+      return [];
+    }
+  }
+
   return {
     skipped,
     async match(seq, signal) {
@@ -80,10 +89,11 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
           known.styles.push(style);
           continue;
         }
-        // Styles of a family share their sequences, so shaping one is enough.
+        // Styles of a family share their sequences and alternate shapes, so shaping one is enough.
         const support = await supportOf(item, seq);
+        const alternates = await alternatesOf(item, seq);
         signal?.throwIfAborted();
-        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support });
+        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support, alternates });
       }
       return [...families.values()];
     },

@@ -61,6 +61,8 @@ export type Support = 'single' | 'pieces' | 'base' | 'unchecked';
 export interface PublicMatch {
   font: PublicFont;
   support: Support;
+  /** Names of the font's other shapes for a single character, such as "slashed". */
+  alternates: string[];
 }
 
 export interface LocalMatch {
@@ -68,6 +70,7 @@ export interface LocalMatch {
   styles: { name: string; postscriptName: string }[];
   color: boolean;
   support: Support;
+  alternates: string[];
 }
 
 export interface SearchHit {

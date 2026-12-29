@@ -4,6 +4,7 @@ import { asText, drawsInColor, loadPreview, type PreviewTarget } from '../previe
 import type { LocalMatch, PublicMatch, Seq, Support } from '../types.ts';
 import { count, previewPieces, summary, supportLabel, type Subject } from './support.ts';
 import { h, pagedList } from './dom.ts';
+import { glyph } from './glyph.ts';
 
 export type LocalView =
   | { state: 'unsupported' | 'denied' | 'failed' | 'idle' }
@@ -49,7 +50,7 @@ async function showPreview(el: HTMLElement) {
   }
 }
 
-function fontRow(target: PreviewTarget, s: Subject, name: Node | string, support: Support, color: boolean, facts: string[]): HTMLElement {
+function fontRow(target: PreviewTarget, s: Subject, name: Node | string, { support, alternates }: Pick<LocalMatch, 'support' | 'alternates'>, color: boolean, facts: string[]): HTMLElement {
   const label = supportLabel(support, s);
   const preview = h('span', { class: 'preview', 'data-state': 'loading', dir: 'auto' });
   targets.set(preview, { target, seq: s.seq, pieces: previewPieces(s, support, color), color });
@@ -57,6 +58,7 @@ function fontRow(target: PreviewTarget, s: Subject, name: Node | string, support
   return h('li', {}, preview, h('div', { class: 'font-text' },
     h('span', { class: 'family' }, name),
     label && h('span', { class: `support ${support}` }, label),
+    alternates.length > 0 && h('span', { class: 'alternates' }, 'Alternate shapes of ', glyph(s.seq), `: ${alternates.join(', ')}`),
     h('span', { class: 'font-facts' }, [...(color ? ['Color'] : []), ...facts].join(', '))));
 }
 
@@ -95,7 +97,7 @@ function localBody(s: Subject, view: LocalView, scan: () => void): (Node | strin
       return [
         say(matches.length ? summary(matches, s, 'font family', 'font families') : 'None of your installed fonts have it.'),
         ...pagedList('fonts', matches, (m) =>
-          fontRow(plain(m), s, m.family, m.support, m.color, [m.styles.map((f) => f.name).join(', ')])),
+          fontRow(plain(m), s, m.family, m, m.color, [m.styles.map((f) => f.name).join(', ')])),
         set.skipped ? h('p', { class: 'note' }, `${count(set.skipped, 'font', 'fonts')} couldn't be read.`) : '',
         // Browsers list the installed fonts once, when they start.
         h('p', { class: 'note' }, 'Just installed a font? Restart your browser, then check again.'),
@@ -132,9 +134,9 @@ export function renderPublic(container: HTMLElement, s: Subject, matches: Public
     const found = ordered.filter(({ font }) =>
       font.family.toLowerCase().includes(wanted) && (!category.value || font.category === category.value));
     status.textContent = found.length ? summary(found, s, 'font', 'fonts') : 'No fonts match this filter.';
-    list.replaceChildren(...pagedList('fonts', found, ({ font, support }) => fontRow(
-      font, s, h('a', { href: font.url, target: '_blank', rel: 'noopener' }, font.family), support, font.color,
-      [font.category, font.license],
+    list.replaceChildren(...pagedList('fonts', found, (m) => fontRow(
+      m.font, s, h('a', { href: m.font.url, target: '_blank', rel: 'noopener' }, m.font.family), m, m.font.color,
+      [m.font.category, m.font.license],
     )));
   }
 

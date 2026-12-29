@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import * as hb from 'harfbuzzjs';
-import { remapped } from '../unit/make-font.ts';
+import { alternatesFont, remapped } from '../unit/make-font.ts';
 
 const DEJAVU = readFileSync('.cache/dejavu/DejaVuSans.ttf');
 const FONT = readFileSync('public/fonts/AtkinsonHyperlegibleNext.woff2');
@@ -357,6 +357,17 @@ test('a glyph wider than its preview is shrunk to fit', async ({ page }) => {
   // Without an outline, Firefox leaves the widest glyphs blank.
   await expect(preview).toHaveCSS('-webkit-text-stroke-width', '0.01px');
 });
+test('alternate shapes are listed under each font that has them', async ({ page }) => {
+  await open(page, '0');
+  const only = async (name: string) => {
+    await downloads(page).getByLabel('Font name').fill(name);
+    return downloads(page).getByRole('listitem').first();
+  };
+  await expect(await only('fira code')).toContainText('Alternate shapes of 0: slashed, old-style');
+  await expect(await only('gnu unifont')).toContainText('GNU Unifont');
+  await expect(await only('gnu unifont')).not.toContainText('Alternate shapes');
+});
+
 test('filtering fonts', async ({ page }) => {
   await open(page, 'A');
   await expect(downloads(page).getByRole('listitem')).toHaveCount(50);
@@ -517,6 +528,17 @@ test.describe('installed fonts', () => {
     await expect(installed(page)).toContainText('None of your installed fonts have it.');
     await expect(installed(page)).toContainText("1 font couldn't be read.");
     await expect(installed(page)).toContainText('Just installed a font? Restart your browser, then check again.');
+  });
+  test('alternate shapes of an installed font', async ({ page }) => {
+    const digits = alternatesFont([['zero', 1, 3], ['onum', 1, 4]]);
+    await page.addInitScript((bytes) => {
+      (window as unknown as { queryLocalFonts: unknown }).queryLocalFonts = async () => [
+        { family: 'Digits', style: 'Regular', postscriptName: 'Digits', blob: async () => new Blob([new Uint8Array(bytes)]) },
+      ];
+    }, digits);
+    await open(page, '0');
+    await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
+    await expect(installed(page).getByRole('listitem')).toContainText('Alternate shapes of 0: slashed, old-style');
   });
   test('quick changes leave no outdated checks running', async ({ page }) => {
     await page.route('**/installed.ttf', (r) => r.fulfill({ body: DEJAVU }));

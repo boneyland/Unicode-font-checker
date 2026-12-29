@@ -117,3 +117,9 @@ test('real fonts, reading only the headers and character map', async () => {
   const upper = await openFace(new Blob([await readFile(await source('unifont-upper'))]));
   expect(upper.has(0x1f600)).toBe(true);
 });
+
+test('a damaged feature table does not hide the characters', async () => {
+  const f = await openFace(blob(faceWith([[3, 1, LETTERS]], 'Test', 0, [['GSUB', u16(1, 0, 10, 0xfff0, 0)]])));
+  expect(f.features).toEqual([]);
+  expect(f.has(0x41)).toBe(true);
+});

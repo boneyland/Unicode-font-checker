@@ -6,13 +6,15 @@ export interface Face {
   /** Whether the font lists shapes chosen by variant selectors (cmap format 14). */
   hasVariantTable: boolean;
   hasVariant(cp: number, selector: number): boolean;
+  /** The tags of the font's GSUB features, which swap glyphs for others. */
+  features: string[];
   /** A small font with only what shaping text needs. Pictures and outlines can take 100 MB or more. */
   shapingFont(blob: Blob): Promise<ArrayBuffer>;
 }
 
 const COLOR_TABLES = ['COLR', 'CBDT', 'sbix', 'SVG '];
 const SHAPING_TABLES = [
-  'GDEF', 'GPOS', 'GSUB', 'OS/2', 'cmap', 'feat', 'head', 'hhea', 'hmtx', 'kern', 'kerx', 'maxp', 'morx', 'mort', 'trak',
+  'GDEF', 'GPOS', 'GSUB', 'OS/2', 'cmap', 'feat', 'head', 'hhea', 'hmtx', 'kern', 'kerx', 'maxp', 'morx', 'mort', 'name', 'trak',
 ];
 const SIGNATURES = [0x00010000, 0x4f54544f /* OTTO */, 0x74727565 /* true */];
 const COLLECTION = 0x74746366; /* ttcf */
@@ -43,6 +45,20 @@ async function readTable(blob: Blob, tables: Tables, tag: string): Promise<DataV
   const t = tables.get(tag);
   if (!t) throw new Error(`No ${tag} table`);
   return read(blob, t.offset, t.length);
+}
+
+async function featureTags(blob: Blob, tables: Tables): Promise<string[]> {
+  const gsub = tables.get('GSUB');
+  if (!gsub) return [];
+  try {
+    const at = gsub.offset + (await read(blob, gsub.offset, 8)).getUint16(6);
+    const count = (await read(blob, at, 2)).getUint16(0);
+    const list = await read(blob, at + 2, count * 6);
+    const tag = (i: number) => String.fromCharCode(...[0, 1, 2, 3].map((j) => list.getUint8(i * 6 + j)));
+    return [...new Set(Array.from({ length: count }, (_, i) => tag(i)))];
+  } catch {
+    return []; // The table is damaged, but the font's characters can still be read.
+  }
 }
 
 /** Name ids for the PostScript names of a variable font's ready-made styles, which can differ from the font's own. */
@@ -231,6 +247,7 @@ export async function openFace(blob: Blob, postscriptName?: string): Promise<Fac
     color: COLOR_TABLES.some((t) => tables.has(t)),
     hasVariantTable: variants !== null,
     hasVariant: (cp, selector) => variants !== null && listsVariant(variants, cp, selector),
+    features: await featureTags(blob, tables),
     shapingFont: (source) => shapingFont(source, tables),
     has(cp) {
       let lo = 0;

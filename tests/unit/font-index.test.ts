@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { buildShards, sliceMembers, toRanges, variantFor } from '../../scripts/font-shards.ts';
+import { addAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from '../../scripts/font-shards.ts';
 import { isSequence, isVariant, parseCoverage, publicFontsFor, requiredParts } from '../../src/font-index.ts';
 import type { PublicFont } from '../../src/types.ts';
 
@@ -20,6 +20,7 @@ const fonts: PublicFont[] = ['Heart', 'Woman', 'Both'].map((family, id) => ({
   id, family, category: 'Display', color: false, license: 'OFL', source: 'google', url: '',
 }));
 const shards = buildShards(['10084', '128105', '10084,128105,128640'].map(parseCoverage));
+addAlternates(shards, [{ slashed: '10084' }, {}, { slashed: '128105', 'old-style': '10084,128105' }]);
 
 function serve(missing: string[] = [], extra: Record<number, Partial<PublicFont>> = {}) {
   vi.stubGlobal('fetch', async (url: string) => {
@@ -55,6 +56,22 @@ test('publicFontsFor', async () => {
   expect(await list([0x1f469, 0xe0067, 0xe007f])).toEqual(['Woman:pieces', 'Both:pieces']);
   expect(await list([0x200d])).toEqual([]);
   expect(await list([0x50000])).toEqual([]);
+});
+
+test('alternate shapes belong to one font and one character', async () => {
+  serve();
+  const list = async (seq: number[]) => (await publicFontsFor(seq)).map((m) => m.alternates);
+  expect(await list([0x2764])).toEqual([['slashed'], ['old-style']]);
+  expect(await list([0x1f469])).toEqual([[], ['slashed', 'old-style']]);
+  expect(await list([0x1f469, 0x2764])).toEqual([[]]);
+});
+
+test('alternate shapes are read from the regular style, or else an upright one', () => {
+  const pick = (...names: string[]) => plainFile(names.map((filename) => ({ filename, url: filename })));
+  expect(pick('OFL.txt', 'static/Roboto_Condensed-Regular.ttf', 'static/Roboto-Thin.ttf', 'static/Roboto-Regular.ttf')).toBe('static/Roboto-Regular.ttf');
+  expect(pick('Buda-LightItalic.ttf', 'Buda-Light.ttf')).toBe('Buda-Light.ttf');
+  expect(pick('Molle-Italic.ttf')).toBe('Molle-Italic.ttf');
+  expect(pick('OFL.txt')).toBeUndefined();
 });
 
 test('selectors, joiners and tags need no glyph', () => {

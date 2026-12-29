@@ -196,7 +196,7 @@ progress { width: 100%; accent-color: var(--mark); }
 }
 .font-text { display: grid; }
 .family { font-size: 1.125rem; font-weight: 700; }
-.support, .font-facts { font-size: 0.9375rem; }
+.support, .alternates, .font-facts { font-size: 0.9375rem; }
 .support.single { font-weight: 700; }
 .font-facts { color: var(--soft); }
 .failure button { margin-bottom: 1rem; }

@@ -7,6 +7,8 @@ export interface FontShard {
   /** Range-encoded font ids. Code points with the same fonts share a set. */
   sets: string[];
   map: Record<string, number>;
+  /** Names of alternate shapes to the characters that have one. Fonts with the same ones share an entry. Range-encoded. */
+  alternates?: [fonts: string, shapes: Record<string, string>][];
 }
 
 /** Reads "32,160-162". Throws if malformed. */
@@ -55,12 +57,28 @@ export function variantOf(seq: Seq): { base: number; selector: number } | null {
 
 const expand = (set: string) => parseCoverage(set).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i));
 
-async function idsFor(cp: number): Promise<number[]> {
+async function shardFor(cp: number): Promise<FontShard | null> {
   const shard = cp >> 8;
-  if (!(await getJson<number[]>('font-shards.json', FAILURE)).includes(shard)) return [];
-  const { sets, map } = await getJson<FontShard>(`fonts/${shard.toString(16)}.json`, FAILURE);
-  const set = map[cp];
-  return set === undefined ? [] : expand(sets[set]!);
+  if (!(await getJson<number[]>('font-shards.json', FAILURE)).includes(shard)) return null;
+  return getJson<FontShard>(`fonts/${shard.toString(16)}.json`, FAILURE);
+}
+
+async function idsFor(cp: number): Promise<number[]> {
+  const shard = await shardFor(cp);
+  const set = shard?.map[cp];
+  return set === undefined ? [] : expand(shard!.sets[set]!);
+}
+
+const includes = (ranges: string, cp: number) => parseCoverage(ranges).some(([from, to]) => cp >= from && cp <= to);
+
+/** Font ids to the names of their other shapes for a character. */
+async function alternatesFor(cp: number): Promise<Map<number, string[]>> {
+  const found = new Map<number, string[]>();
+  for (const [fonts, shapes] of (await shardFor(cp))?.alternates ?? []) {
+    const labels = Object.keys(shapes).filter((label) => includes(shapes[label]!, cp));
+    if (labels.length) for (const id of expand(fonts)) found.set(id, labels);
+  }
+  return found;
 }
 
 /** Key for font-seqs.json: hex without U+FE0F. */
@@ -76,12 +94,17 @@ export async function publicFontsFor(seq: Seq): Promise<PublicMatch[]> {
   const fonts = await getJson<PublicFont[]>('fonts.json', FAILURE);
   if (isVariant(seq)) {
     const inTable = variantOf(seq) !== null;
-    return ids.map((id) => ({ font: fonts[id]!, support: inTable && fonts[id]!.noVariants ? 'base' : 'unchecked' }));
+    return ids.map((id) => ({ font: fonts[id]!, support: inTable && fonts[id]!.noVariants ? 'base' : 'unchecked', alternates: [] }));
   }
   let single: Set<number> | null = null;
   if (isSequence(seq)) {
     const set = (await getJson<Record<string, string>>('font-seqs.json', FAILURE))[seqKey(seq)];
     single = new Set(set ? expand(set) : []);
   }
-  return ids.map((id) => ({ font: fonts[id]!, support: !single || single.has(id) ? 'single' : 'pieces' }));
+  const alternates = seq.length === 1 ? await alternatesFor(seq[0]!) : new Map<number, string[]>();
+  return ids.map((id) => ({
+    font: fonts[id]!,
+    support: !single || single.has(id) ? 'single' : 'pieces',
+    alternates: alternates.get(id) ?? [],
+  }));
 }
