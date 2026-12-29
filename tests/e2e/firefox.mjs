@@ -38,8 +38,11 @@ try {
   const ws = await connect();
   const pending = new Map();
   let id = 0;
-  ws.onmessage = ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); };
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); pending.delete(m.id); };
+  // No more answers come after this, so nothing may wait for one.
+  ws.onclose = () => { for (const answer of pending.values()) answer({ type: 'error', message: 'Firefox closed the connection.' }); };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) return reject(new Error('Firefox closed the connection.'));
     pending.set(++id, (m) => (m.type === 'success' ? resolve(m.result) : reject(new Error(m.message))));
     ws.send(JSON.stringify({ id, method, params }));
   });
