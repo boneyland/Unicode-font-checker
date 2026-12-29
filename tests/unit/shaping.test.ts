@@ -63,12 +63,16 @@ test("names that are not the feature's own are not used", async () => {
 test('a character variant can offer several shapes', async () => {
   expect(await shapesOf(0x30, [['cv01', 1, [3, 4, 5]]])).toEqual(['character variant 1', 'character variant 1 (2)', 'character variant 1 (3)']);
   expect(await shapesOf(0x30, [['cv01', 1, [3, 4], 256, [257, 2]]], [[256, 'Naught'], [257, 'Dotted'], [258, 'Open']])).toEqual(['Naught: Dotted', 'Naught: Open']);
-  // The first choice can be the usual shape.
+  // The first choice can be the usual shape, whether or not the choices have names.
+  expect(await shapesOf(0x30, [['cv01', 1, [1, 4]]])).toEqual(['character variant 1 (2)']);
   expect(await shapesOf(0x30, [['cv01', 1, [1, 4], 0, [257, 2]]], [[257, 'Plain'], [258, 'Open']])).toEqual(['Open']);
 });
 
 test('features that a font has only for Latin text count for digits', async () => {
-  expect(await shapesOf(0x30, [['ss01', 1, 3], ['zero', 1, 4]], [], { latin: ['zero'] })).toEqual(['slashed', 'stylistic set 1']);
+  // U+0301 is an accent.
+  for (const zero of [0x30, 0x301]) {
+    expect(await shapesOf(zero, [['ss01', 1, 3], ['zero', 1, 4]], [], { latin: ['zero'], zero })).toEqual(['slashed', 'stylistic set 1']);
+  }
 });
 
 test("a shape's own name replaces a number, whichever feature it comes from", async () => {
@@ -87,4 +91,20 @@ test('shapes that look the same are one shape', async () => {
 
 test('a blank character has no other shapes', async () => {
   expect(await shapesOf(0x20, [['ss01', 1, 3]], [], { zero: 0x20 })).toEqual([]);
+});
+
+test('labels are tidied', async () => {
+  const label = async (text: string) => (await shapesOf(0x30, [['ss01', 1, 3, 256]], [[256, text]]))[0];
+  expect(await label('Name:')).toBe('stylistic set 1');
+  expect(await label('Name: Alternate r')).toBe('Alternate r');
+  expect(await label('ss01 - alt ampersand')).toBe('alt ampersand');
+  expect(await label('Stylistic Set 1')).toBe('stylistic set 1');
+  expect(await label('Stylistic Set Numbers')).toBe('Stylistic Set Numbers');
+  // A choice with the same name as its feature.
+  expect(await shapesOf(0x30, [['cv01', 1, 3, 256, [257, 1]]], [[256, 'Filled dots'], [257, 'Filled Dots']])).toEqual(['Filled Dots']);
+});
+
+test('names are kept when a later copy of the feature has none', async () => {
+  const names: [number, string][] = [[256, 'Dotted'], [257, 'Open']];
+  expect(await shapesOf(0x30, [['cv01', 1, [3, 4], 0, [256, 2]], ['cv01', 1, [3, 4]]], names)).toEqual(['Dotted', 'Open']);
 });

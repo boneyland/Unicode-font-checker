@@ -6,7 +6,7 @@ A web page that tells you what a character is and which fonts can render it.
 - Mix code points with other text, which helps with invisible characters: `a U+00AD a`. Spaces next to a code point are ignored; type `U+0020` for a real one.
 - See its name, block, category, encodings, readings, emoji details and related characters.
 - See which Google Fonts, GNU Unifont, DejaVu, Jigmo and Plangothic fonts have it, each with a live preview.
-- See which other shapes each font has for a character, such as a slashed or old-style `0`, small caps, character variants (`cv01`) and stylistic sets (`ss01`). For Google Fonts these come from the files you download; the web fonts that Google serves leave most of them out. Only OpenType features are checked, so shapes that a font offers just in Apple's own format (`morx`) are not listed.
+- See which other shapes each font has for a character, such as a slashed or old-style `0`, small caps, character variants (`cv01`) and stylistic sets (`ss01`). For Google Fonts these come from the files you download; the web fonts that Google serves leave most of them out. The features checked are `zero`, `onum`, `lnum`, `smcp`, `c2sc`, `cv01`–`cv99` and `ss01`–`ss20`; others, such as swashes (`swsh`), `salt` and historical forms (`hist`), are not, and neither are shapes that a font offers just in Apple's own format (`morx`).
 - In most Chromium-based browsers on a computer, see which of your installed fonts have it. Fonts are read in the browser and never uploaded.
 
 It is a static site: no server, accounts or analytics. Previews of Google Fonts load from Google.

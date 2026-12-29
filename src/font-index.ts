@@ -7,9 +7,12 @@ export interface FontShard {
   /** Range-encoded font ids. Code points with the same fonts share a set. */
   sets: string[];
   map: Record<string, number>;
-  /** Names of alternate shapes to the characters that have one. Fonts with the same ones share an entry. Range-encoded. */
-  alternates?: [fonts: string, shapes: Record<string, string>][];
+  /** Set if some of the characters have alternate shapes, which are in a file of their own. */
+  hasAlternates?: true;
 }
+
+/** Names of alternate shapes to the characters that have one. Fonts with the same ones share an entry. Range-encoded. */
+export type AlternatesShard = [fonts: string, shapes: Record<string, string>][];
 
 /** Reads "32,160-162". Throws if malformed. */
 export function parseCoverage(ranges: string): [number, number][] {
@@ -74,7 +77,8 @@ const includes = (ranges: string, cp: number) => parseCoverage(ranges).some(([fr
 /** Font ids to the names of their other shapes for a character. */
 async function alternatesFor(cp: number): Promise<Map<number, string[]>> {
   const found = new Map<number, string[]>();
-  for (const [fonts, shapes] of (await shardFor(cp))?.alternates ?? []) {
+  if (!(await shardFor(cp))?.hasAlternates) return found;
+  for (const [fonts, shapes] of await getJson<AlternatesShard>(`alternates/${(cp >> 8).toString(16)}.json`, FAILURE)) {
     const labels = Object.keys(shapes).filter((label) => includes(shapes[label]!, cp));
     if (labels.length) for (const id of expand(fonts)) found.set(id, labels);
   }

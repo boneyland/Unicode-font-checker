@@ -85,8 +85,10 @@ test('unassigned code points have no fonts', async () => {
   expect(await publicFontsFor([0x50000])).toEqual([]);
 });
 test('no index file is over 500 KB', async () => {
-  for (const f of await readdir(new URL('fonts/', DATA))) {
-    expect((await stat(new URL(`fonts/${f}`, DATA))).size, f).toBeLessThan(500_000);
+  for (const dir of ['fonts/', 'alternates/']) {
+    for (const f of await readdir(new URL(dir, DATA))) {
+      expect((await stat(new URL(dir + f, DATA))).size, dir + f).toBeLessThan(500_000);
+    }
   }
 });
 test('every slice of a self-hosted font exists', async () => {

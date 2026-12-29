@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { addAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from '../../scripts/font-shards.ts';
+import { alternatesOf, buildAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from '../../scripts/font-shards.ts';
 import { isSequence, isVariant, parseCoverage, publicFontsFor, requiredParts } from '../../src/font-index.ts';
 import type { PublicFont } from '../../src/types.ts';
 
@@ -20,7 +20,7 @@ const fonts: PublicFont[] = ['Heart', 'Woman', 'Both'].map((family, id) => ({
   id, family, category: 'Display', color: false, license: 'OFL', source: 'google', url: '',
 }));
 const shards = buildShards(['10084', '128105', '10084,128105,128640'].map(parseCoverage));
-addAlternates(shards, [{ slashed: '10084' }, {}, { slashed: '128105', 'old-style': '10084,128105' }]);
+const alternates = buildAlternates(shards, [{ slashed: '10084' }, {}, { slashed: '128105', 'old-style': '10084,128105' }]);
 
 function serve(missing: string[] = [], extra: Record<number, Partial<PublicFont>> = {}) {
   vi.stubGlobal('fetch', async (url: string) => {
@@ -31,6 +31,7 @@ function serve(missing: string[] = [], extra: Record<number, Partial<PublicFont>
       'font-shards.json': [...shards.keys()],
       'font-seqs.json': { '1F469-200D-1F680': '2' },
       ...Object.fromEntries([...shards].map(([k, v]) => [`fonts/${k.toString(16)}.json`, v])),
+      ...Object.fromEntries([...alternates].map(([k, v]) => [`alternates/${k.toString(16)}.json`, v])),
     };
     return path in files ? Response.json(files[path]) : new Response('', { status: 404 });
   });
@@ -64,6 +65,14 @@ test('alternate shapes belong to one font and one character', async () => {
   expect(await list([0x2764])).toEqual([['slashed'], ['old-style']]);
   expect(await list([0x1f469])).toEqual([[], ['slashed', 'old-style']]);
   expect(await list([0x1f469, 0x2764])).toEqual([[]]);
+  // Only a single character that may have some needs the file with them.
+  serve(['alternates/27.json', 'alternates/1f4.json', 'alternates/1f6.json']);
+  expect(await list([0x1f469, 0x2764])).toEqual([[]]);
+  expect(await list([0x1f680])).toEqual([[]]);
+});
+
+test('alternate shapes kept from an earlier build are only those of characters that the font still has', () => {
+  expect(alternatesOf([48, 50, 65], { slashed: '48', 'old-style': '48-57', 'small caps': '97-122' })).toEqual({ slashed: '48', 'old-style': '48,50' });
 });
 
 test('alternate shapes are read from the regular style, or else an upright one', () => {

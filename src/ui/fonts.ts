@@ -61,11 +61,15 @@ function fontRow(target: PreviewTarget, s: Subject, name: Node | string, support
   const list = (labels: string[]) => {
     if (!labels.length) return;
     // Some labels have commas of their own.
-    shapes.replaceChildren('Alternate shapes of ', glyph(s.seq), `: ${labels.join('; ')}`);
+    shapes.replaceChildren('Alternate shapes of ', glyph(s.seq, s.assigned), `: ${labels.join('; ')}`);
     shapes.hidden = false;
   };
-  // It fails only when the check was cancelled because another character is shown.
-  const onShown = typeof alternates === 'function' ? () => void alternates().then(list, () => {}) : undefined;
+  const fail = (e: Error) => {
+    if (e.name === 'AbortError') return; // Another character is shown.
+    shapes.textContent = 'Alternate shapes could not be checked.';
+    shapes.hidden = false;
+  };
+  const onShown = typeof alternates === 'function' ? () => void alternates().then(list, fail) : undefined;
   if (typeof alternates !== 'function') list(alternates);
   targets.set(preview, { target, seq: s.seq, pieces: previewPieces(s, support, color), color, onShown });
   observer.observe(preview);

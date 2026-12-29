@@ -72,6 +72,10 @@ const FIRST_OWN_NAME = 256;
 /** Some fonts' label ids are out of date and lead to the names of the font's styles instead. */
 const STYLE_NAME =
   /^((extra|ultra|semi|demi)[- ]?)?(thin|light|regular|normal|book|medium|bold|black|heavy|italic|oblique|roman|weight|width|slant|optical size)( italic)?$/i;
+/** Some labels start with "Name:" or the feature's tag. */
+const LABEL_PREFIX = /^(name\s*:|(ss|cv)\d\d\s*[-–—:.])\s*/i;
+/** These say no more than our own numbered labels. */
+const NUMBERED_NAME = /^(stylistic set|character variant)\s*\d*$/i;
 /** Far more shapes than any character variant offers. */
 const MAX_VALUE = 100;
 
@@ -89,17 +93,21 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
   const ownPrefix = `${face.getName(6, 'en').split('-', 1)[0]}-`;
   const nameOf = (id: number | undefined) => {
     if (id === undefined || id < FIRST_OWN_NAME) return '';
-    const name = face.getName(id, 'en').replace(/\s+/g, ' ').trim();
+    const name = face.getName(id, 'en').replace(/\s+/g, ' ').trim().replace(LABEL_PREFIX, '');
     // Some fonts give the tag itself as the name.
-    return changesShape(name.toLowerCase()) || STYLE_NAME.test(name) || name.startsWith(ownPrefix) ? '' : name;
+    return changesShape(name.toLowerCase()) || NUMBERED_NAME.test(name) || STYLE_NAME.test(name) || name.startsWith(ownPrefix) ? '' : name;
   };
 
   const named = new Map<string, { name: string; values: string[] }>();
   for (const [i, tag] of face.getTableFeatureTags('GSUB').entries()) {
-    // The same feature is there once for each script, and may have a name only in some.
-    if (!changesShape(tag) || named.get(tag)?.name) continue;
+    if (!changesShape(tag)) continue;
     const ids = face.getFeatureNameIds('GSUB', i);
-    named.set(tag, { name: nameOf(ids?.uiLabelNameId), values: (ids?.paramUiLabelNameIds ?? []).map(nameOf) });
+    // The same feature is there once for each script, and may have names only in some.
+    const known = named.get(tag);
+    named.set(tag, {
+      name: known?.name || nameOf(ids?.uiLabelNameId),
+      values: known?.values.some(Boolean) ? known.values : (ids?.paramUiLabelNameIds ?? []).map(nameOf),
+    });
   }
   const features = [...named]
     .sort(([a], [b]) => orderOf(a) - orderOf(b) || (a < b ? -1 : 1))
@@ -114,7 +122,7 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
 
   const scripts = face.getTableScriptTags('GSUB');
   const onlyDefault = [undefined];
-  // Digits and punctuation have no script, so features that the font has only for Latin text need asking for.
+  // Digits, punctuation and accents have no script of their own, so features that the font has only for Latin text need asking for.
   const withLatin = scripts.includes('DFLT') && scripts.includes('latn') ? [undefined, 'Latn'] : onlyDefault;
 
   const idsOf = (glyphs: Glyphs) => glyphs.map((g) => g.codepoint).join();
@@ -148,7 +156,8 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
   const order = new Map<string, number>();
   const describe = (feature: (typeof features)[number], value: number): Shape => {
     const own = feature.values[value - 1];
-    const label = own ? (feature.name ? `${feature.name}: ${own}` : own) : value === 1 ? feature.label : `${feature.label} (${value})`;
+    const isSame = own?.toLowerCase() === feature.name.toLowerCase();
+    const label = own ? (feature.name && !isSame ? `${feature.name}: ${own}` : own) : value === 1 ? feature.label : `${feature.label} (${value})`;
     // Two features can share a label, and then share the place of the first.
     const place = features.findIndex((f) => f.label === feature.label) * (MAX_VALUE + 1) + value;
     return { label, numbered: feature.numbered && !own, order: place };
@@ -159,7 +168,7 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
     of(cp) {
       const char = String.fromCodePoint(cp);
       if (/^\p{White_Space}$/u.test(char)) return [];
-      const usual = (/^\p{Script=Common}$/u.test(char) ? withLatin : onlyDefault).map((script) => ({ script, glyphs: glyphsOf([cp], [], script) }));
+      const usual = (/^[\p{Script=Common}\p{Script=Inherited}]$/u.test(char) ? withLatin : onlyDefault).map((script) => ({ script, glyphs: glyphsOf([cp], [], script) }));
       if (usual.some(({ glyphs }) => !glyphs.length || glyphs.some((g) => g.codepoint === 0))) return [];
       const seenIds = new Map<string, Shape | null>(usual.map(({ glyphs }) => [idsOf(glyphs), null]));
       let looks: Map<string, Shape | null> | undefined;
@@ -171,7 +180,8 @@ export async function openAlternates(data: ArrayBuffer): Promise<Alternates> {
           for (let value = 1; value <= feature.last; value++) {
             const glyphs = glyphsOf([cp], [new hb.Feature(feature.tag, value)], script);
             const ids = idsOf(glyphs);
-            if (ids === previous && value >= feature.values.length) break;
+            // The first choice can be the usual shape, so one unchanged value is not the end.
+            if (ids === previous && value >= Math.max(2, feature.values.length)) break;
             previous = ids;
             if (!seenIds.has(ids)) {
               // Outlines are slow to compare, and most features leave most characters alone.

@@ -11,7 +11,7 @@ import { seqToString } from '../src/parse-input.ts';
 import { openFace } from '../src/sfnt.ts';
 import { changesShape, openAlternates, openShaper, openVariantShaper } from '../src/shaping.ts';
 import type { EmojiInfo, PublicFont, Seq } from '../src/types.ts';
-import { addAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from './font-shards.ts';
+import { alternatesOf, buildAlternates, buildShards, plainFile, sliceMembers, toRanges, variantFor } from './font-shards.ts';
 import { renameFont } from './rename-font.ts';
 import { CACHE, source, type SourceName } from './sources.ts';
 
@@ -46,12 +46,13 @@ const emojiSeqs: Seq[] = ((await readJson(new URL('emoji.json', OUT))) as EmojiI
   .map((e) => e.seq)
   .filter(isSequence);
 
-async function get(url: string): Promise<Response> {
+/** Downloads something. Reading it is part of each try, because a connection can also break partway. */
+async function get<T>(url: string, read: (res: Response) => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': 'font-index-build' }, signal: AbortSignal.timeout(60_000) });
       if (!res.ok) throw new Error(`${res.status} ${url}`);
-      return res;
+      return await read(res);
     } catch (e) {
       if (attempt === TRIES) throw e;
       await new Promise((r) => setTimeout(r, 1000 * attempt));
@@ -59,12 +60,15 @@ async function get(url: string): Promise<Response> {
   }
 }
 
+const getText = (url: string) => get(url, (res) => res.text());
+const getBytes = (url: string) => get(url, (res) => res.arrayBuffer());
+
 async function fontFile(family: string, variant?: string): Promise<ArrayBuffer> {
   const spec = encodeURIComponent(family) + (variant ? `:${variant}` : '');
-  const css = await (await get(`https://fonts.googleapis.com/css2?family=${spec}`)).text();
+  const css = await getText(`https://fonts.googleapis.com/css2?family=${spec}`);
   const urls = [...css.matchAll(/url\((https:[^)]+\.(?:ttf|otf))\)/g)];
   if (urls.length !== 1) throw new Error(`Expected one font file for ${family}, got ${urls.length}`);
-  return (await get(urls[0]![1]!)).arrayBuffer();
+  return getBytes(urls[0]![1]!);
 }
 
 async function readCharacterMap(data: ArrayBuffer | Buffer): Promise<number[]> {
@@ -77,10 +81,10 @@ const parseGuarded = (text: string) => JSON.parse(text.replace(/^\)\]\}'\s*/, ''
 
 /** The file that people download. The web API's files have most of their alternate shapes removed. */
 async function downloadedFile(family: string): Promise<ArrayBuffer> {
-  const list = parseGuarded(await (await get(DOWNLOAD + encodeURIComponent(family))).text());
+  const list = parseGuarded(await getText(DOWNLOAD + encodeURIComponent(family)));
   const url = plainFile(list.manifest?.fileRefs ?? []);
   if (!url) throw new Error(`No font file to download for ${family}`);
-  return (await get(url)).arrayBuffer();
+  return getBytes(url);
 }
 
 async function alternatesIn(data: ArrayBuffer, cps: number[]): Promise<Record<string, string>> {
@@ -106,7 +110,7 @@ interface ListItem {
 }
 
 async function fetchFamily(item: ListItem, previous: Family | undefined, unread: string[]): Promise<Family> {
-  const text = await (await get(`${LIST}/${encodeURIComponent(item.family)}`)).text();
+  const text = await getText(`${LIST}/${encodeURIComponent(item.family)}`);
   const detail = parseGuarded(text) as { coverage?: Record<string, string>; license?: string };
   const subsets = Object.values(detail.coverage ?? {}).filter(Boolean);
   if (!detail.coverage || !detail.license || !item.category || !Object.keys(item.fonts ?? {}).length) throw new Error(`Unexpected data for ${item.family}`);
@@ -116,7 +120,7 @@ async function fetchFamily(item: ListItem, previous: Family | undefined, unread:
     ? subsets.flatMap(parseCoverage).flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, i) => a + i))
     : await readCharacterMap(await fontFile(item.family, variant));
   if (!cps.length) throw new Error(`No characters in ${item.family}`);
-  let alternates = previous?.alternates ?? {};
+  let alternates = alternatesOf(cps, previous?.alternates ?? {});
   try {
     alternates = await alternatesIn(await downloadedFile(item.family), [...new Set(cps)]);
   } catch (e) {
@@ -161,7 +165,7 @@ async function shapeEmoji(families: Family[]): Promise<Coverage['sequences']> {
 }
 
 async function refresh(): Promise<Coverage> {
-  const list = (await (await get(LIST)).json()).familyMetadataList;
+  const list = (await get(LIST, (res) => res.json())).familyMetadataList;
   if (!Array.isArray(list) || list.length < 1000) throw new Error('Unexpected Google Fonts list');
   const previous: Coverage | null = await readJson(COVERAGE).catch(() => null);
   if (previous && list.length < previous.families.length * (1 - MAX_DROP)) {
@@ -278,8 +282,10 @@ async function sliceSelfHosted(self: (typeof SELF)[number]): Promise<SelfHosted>
 const { families, sequences } = process.argv.includes('--offline') ? ((await readJson(COVERAGE)) as Coverage) : await refresh();
 
 await rm(new URL('fonts/', OUT), { recursive: true, force: true });
+await rm(new URL('alternates/', OUT), { recursive: true, force: true });
 await rm(new URL('font-files/', OUT), { recursive: true, force: true });
 await mkdir(new URL('fonts/', OUT), { recursive: true });
+await mkdir(new URL('alternates/', OUT), { recursive: true });
 
 const fonts: Omit<PublicFont, 'id'>[] = families.map((f) => ({
   family: f.family,
@@ -301,7 +307,9 @@ for (const self of SELF) {
 }
 
 const shards = buildShards(coverage);
-addAlternates(shards, alternates);
+for (const [shard, content] of buildAlternates(shards, alternates)) {
+  await writeFile(new URL(`alternates/${shard.toString(16)}.json`, OUT), JSON.stringify(content));
+}
 for (const [shard, content] of shards) {
   await writeFile(new URL(`fonts/${shard.toString(16)}.json`, OUT), JSON.stringify(content));
 }

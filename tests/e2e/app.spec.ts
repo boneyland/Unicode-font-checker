@@ -540,6 +540,21 @@ test.describe('installed fonts', () => {
     await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
     await expect(installed(page).getByRole('listitem')).toContainText('Alternate shapes of 0: slashed; old-style');
   });
+  test('a font that can no longer be read says so', async ({ page }) => {
+    await page.addInitScript((bytes) => {
+      let reads = 0;
+      const blob = async () => {
+        if (reads++) throw new Error('removed');
+        return new Blob([new Uint8Array(bytes)]);
+      };
+      (window as unknown as { queryLocalFonts: unknown }).queryLocalFonts = async () => [
+        { family: 'Digits', style: 'Regular', postscriptName: 'Digits', blob },
+      ];
+    }, alternatesFont([['zero', 1, 3]]));
+    await open(page, '0');
+    await installed(page).getByRole('button', { name: 'Check my fonts' }).click();
+    await expect(installed(page).getByRole('listitem')).toContainText('Alternate shapes could not be checked.');
+  });
   test('quick changes leave no outdated checks running', async ({ page }) => {
     await page.route('**/installed.ttf', (r) => r.fulfill({ body: DEJAVU }));
     await page.addInitScript(() => {

@@ -124,7 +124,7 @@ test('alternate shapes are found for single characters, once', async () => {
   install([{ ...font('Digits', 'Regular'), blob }]);
   const set = await scanLocalFonts(() => {});
   blob.mockRejectedValueOnce(new Error('busy'));
-  expect(await alternatesIn(set, [0x30])).toEqual([]);
+  await expect(alternatesIn(set, [0x30])).rejects.toThrow('busy');
   expect(await alternatesIn(set, [0x30])).toEqual(['slashed', 'old-style']);
   expect(await alternatesIn(set, [0x31])).toEqual([]);
   expect(await alternatesIn(set, [0x30, 0x31])).toEqual([]);
@@ -165,4 +165,22 @@ test('a cancelled search for alternate shapes reads no more fonts', async () => 
   expect(blob).not.toHaveBeenCalled();
   // Later searches still work.
   expect(await set.alternates(matches[0]!, [0x30])).toEqual(['slashed']);
+});
+
+test('support comes from the style that the preview shows', async () => {
+  const variants = new Blob([new Uint8Array(faceWith([[0, 5, VARIANTS], [3, 1, LETTERS]]))]);
+  install([font('Kanji', 'Bold', new Blob([new Uint8Array(faceWith([[3, 1, LETTERS]]))])), font('Kanji', 'Regular', variants)]);
+  const set = await scanLocalFonts(() => {});
+  expect(await set.match([0x41, 0xe0100])).toMatchObject([{ support: 'single', styles: [{ name: 'Bold' }, { name: 'Regular' }] }]);
+});
+
+test('a damaged name table does not stop a font from being shaped', async () => {
+  const bytes = new Uint8Array(await dejavu.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const entry = Array.from({ length: view.getUint16(4) }, (_, i) => 12 + i * 16).find((at) => String.fromCharCode(...bytes.subarray(at, at + 4)) === 'name')!;
+  view.setUint32(entry + 12, bytes.length);
+  install([font('Damaged', 'Regular', new Blob([bytes]))]);
+  const set = await scanLocalFonts(() => {});
+  expect((await set.match([0x65, 0x301]))[0]?.support).toBe('single');
+  await expect(alternatesIn(set, [0x30])).resolves.toBeInstanceOf(Array);
 });

@@ -18,7 +18,7 @@ export interface LocalFontSet {
   skipped: number;
   /** Stops reading fonts, and rejects, once the signal is aborted. */
   match(seq: Seq, signal?: AbortSignal): Promise<LocalMatch[]>;
-  /** Names a matching font's other shapes for a single character. Reads the font, so ask only for fonts that are shown. */
+  /** Names a matching font's other shapes for a single character. Reads the font, so ask only for fonts that are shown. Rejects if it can't. */
   alternates(match: LocalMatch, seq: Seq, signal?: AbortSignal): Promise<string[]>;
 }
 
@@ -76,13 +76,9 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
   async function alternatesOf({ data, face, alternates }: (typeof faces)[number], cp: number): Promise<string[]> {
     const known = alternates.get(cp);
     if (known) return known;
-    try {
-      const found = (await openAlternates(await face.shapingFont(await data.blob(), true))).of(cp);
-      alternates.set(cp, found);
-      return found;
-    } catch {
-      return [];
-    }
+    const found = (await openAlternates(await face.shapingFont(await data.blob(), true))).of(cp);
+    alternates.set(cp, found);
+    return found;
   }
 
   const itemOf = new WeakMap<LocalMatch['styles'][number], (typeof faces)[number]>();
@@ -93,22 +89,24 @@ export async function scanLocalFonts(onProgress: (done: number, total: number) =
     skipped,
     async match(seq, signal) {
       const parts = requiredParts(seq);
-      const families = new Map<string, LocalMatch>();
+      const families = new Map<string, LocalMatch['styles']>();
       for (const item of faces) {
         if (!parts.every(item.face.has)) continue;
         const style = { name: item.data.style, postscriptName: item.data.postscriptName };
         itemOf.set(style, item);
-        const known = families.get(item.data.family);
-        if (known) {
-          known.styles.push(style);
-          continue;
-        }
-        // Styles of a family share their sequences, so shaping one is enough.
+        const styles = families.get(item.data.family);
+        if (styles) styles.push(style);
+        else families.set(item.data.family, [style]);
+      }
+      const matches: LocalMatch[] = [];
+      for (const [family, styles] of families) {
+        // Styles of a family mostly share their sequences, so shaping the one that is shown is enough.
+        const item = itemOf.get(plainStyle(styles))!;
         const support = await supportOf(item, seq);
         signal?.throwIfAborted();
-        families.set(item.data.family, { family: item.data.family, styles: [style], color: item.face.color, support });
+        matches.push({ family, styles, color: item.face.color, support });
       }
-      return [...families.values()];
+      return matches;
     },
     async alternates({ styles }, seq, signal) {
       const item = itemOf.get(plainStyle(styles))!;
