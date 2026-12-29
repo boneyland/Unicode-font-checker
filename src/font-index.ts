@@ -36,9 +36,6 @@ const isMongolianSelector = (cp: number) => (cp >= 0x180b && cp <= 0x180d) || cp
 const needsNoGlyph = (cp: number) =>
   cp === 0x200c || cp === 0x200d || isTag(cp) || isEmojiSelector(cp) || isVariantSelector(cp);
 
-/** Self-hosted fonts have these in each of their slices. */
-export const isMarkOrJoiner = (cp: number) => cp === 0x200c || cp === 0x200d || /^\p{M}$/u.test(String.fromCodePoint(cp));
-
 /** The code points a font must cover to render the sequence. */
 export function requiredParts(seq: Seq): Seq {
   const parts = seq.filter((cp) => !needsNoGlyph(cp));

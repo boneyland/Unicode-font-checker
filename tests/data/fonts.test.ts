@@ -1,6 +1,6 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { expect, test } from 'vitest';
-import { publicFontsFor } from '../../src/font-index.ts';
+import { parseCoverage, publicFontsFor } from '../../src/font-index.ts';
 import { stringToSeq } from '../../src/parse-input.ts';
 import type { PublicFont } from '../../src/types.ts';
 import { serveFiles } from './file-fetch.ts';
@@ -90,6 +90,14 @@ test('no index file is over 500 KB', async () => {
       expect((await stat(new URL(dir + f, DATA))).size, dir + f).toBeLessThan(500_000);
     }
   }
+});
+test('slices share marks that are newer than Node', async () => {
+  const fonts = (await (await fetch('./data/fonts.json')).json()) as PublicFont[];
+  const shared = (family: string) => parseCoverage(fonts.find((f) => f.family === family)!.shared!);
+  const has = (family: string, cp: number) => shared(family).some(([from, to]) => cp >= from && cp <= to);
+  expect([0x301, 0x200d, 0x1ade].map((cp) => has('GNU Unifont', cp))).toEqual([true, true, true]);
+  expect(has('GNU Unifont Upper', 0x10ef9)).toBe(true);
+  expect(has('GNU Unifont', 0x61)).toBe(false);
 });
 test('every slice of a self-hosted font exists', async () => {
   const fonts = (await (await fetch('./data/fonts.json')).json()) as PublicFont[];

@@ -48,6 +48,8 @@ export interface PublicFont {
   /** Self-hosted fonts: path with {shard}, one file per 1,024 code points. */
   file?: string;
   slices?: number[];
+  /** Self-hosted fonts: the marks and joiners that are in every slice, range-encoded. Not set if it has none. */
+  shared?: string;
   /** Set if the build found that the font has no variants, listed or shaped. */
   noVariants?: boolean;
 }

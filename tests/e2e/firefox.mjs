@@ -38,8 +38,11 @@ try {
   const ws = await connect();
   const pending = new Map();
   let id = 0;
-  ws.onmessage = ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); };
+  ws.onmessage = ({ data }) => { const m = JSON.parse(data); pending.get(m.id)?.(m); pending.delete(m.id); };
+  // No more answers come after this, so nothing may wait for one.
+  ws.onclose = () => { for (const answer of pending.values()) answer({ type: 'error', message: 'Firefox closed the connection.' }); };
   const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (ws.readyState !== WebSocket.OPEN) return reject(new Error('Firefox closed the connection.'));
     pending.set(++id, (m) => (m.type === 'success' ? resolve(m.result) : reject(new Error(m.message))));
     ws.send(JSON.stringify({ id, method, params }));
   });
@@ -98,10 +101,14 @@ try {
   for (const [emoji, font, want] of [
     ['👩🏽‍🚀', 'Noto Emoji', 'mono'], ['👍🏿', 'Noto Emoji', 'mono'], ['👩🏻', 'Noto Emoji', 'mono'], ['👋🏽', 'Noto Emoji', 'mono'], ['🏳️‍🌈', 'Noto Emoji', 'mono'], ['😀', 'Noto Emoji', 'mono'], ['❤️', 'Noto Emoji', 'mono'],
     ['1️⃣', 'Noto Emoji', 'mono'], ['👩🏽‍🚀', 'GNU Unifont Upper', 'mono'], ['❤️', 'DejaVu Sans', 'mono'], ['👩🏽‍🚀', 'Noto Color Emoji', 'color'],
-    ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'], ['\u1680', 'GNU Unifont', 'mono'],
+    ['1️⃣', 'GNU Unifont', 'mono'], ['a\u20d7', 'GNU Unifont', 'mono'], ['a\u20d7', 'DejaVu Sans', 'mono'], ['\u1680', 'GNU Unifont', 'mono'], ['a\u1ade', 'GNU Unifont', 'mono'],
     ['\u{26116}', 'Jigmo2', 'mono'], ['\u{26116}', 'Plangothic P1', 'mono'], ['\u{323B0}', 'Jigmo3', 'mono'], ['\u{323B0}', 'Plangothic P2', 'mono'],
   ]) {
-    await type(emoji);
+    // This mark is newer than the browser, which would read the typed text as two characters. A link keeps them together.
+    if (emoji === 'a\u1ade') {
+      await run(`location.hash = '#0061-1ADE'`);
+      await until(`document.querySelector('#input').value`, 'U+0061 U+1ADE');
+    } else await type(emoji);
     await until(`document.querySelector('#font-name') ? 'listed' : ''`, 'listed');
     await run(`{ const f = document.querySelector('#font-name'); f.value = ${JSON.stringify(font)}; f.dispatchEvent(new Event('input')); }`);
     await until(text('#fonts .family'), font);

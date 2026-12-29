@@ -1,5 +1,5 @@
 import { dataPath } from './data.ts';
-import { isMarkOrJoiner, requiredParts } from './font-index.ts';
+import { parseCoverage, requiredParts } from './font-index.ts';
 import { seqToString } from './parse-input.ts';
 import type { PublicFont, Seq } from './types.ts';
 
@@ -36,7 +36,9 @@ async function loadPieces(font: PublicFont, family: string, seq: Seq) {
 async function loadWhole(font: PublicFont, family: string, seq: Seq) {
   const [first, ...rest] = requiredParts(seq);
   const slice = first! >> 10;
-  if (!font.slices!.includes(slice) || !rest.every((cp) => cp >> 10 === slice || isMarkOrJoiner(cp))) {
+  const shared = font.shared ? parseCoverage(font.shared) : [];
+  const isShared = (cp: number) => shared.some(([from, to]) => cp >= from && cp <= to);
+  if (!font.slices!.includes(slice) || !rest.every((cp) => cp >> 10 === slice || isShared(cp))) {
     throw new Error(`No single slice of ${font.family} has the whole sequence`);
   }
   await load(family, sliceUrl(font, slice));

@@ -1,4 +1,4 @@
-import { isMarkOrJoiner, parseCoverage, type AlternatesShard, type FontShard } from '../src/font-index.ts';
+import { parseCoverage, type AlternatesShard, type FontShard } from '../src/font-index.ts';
 
 export function toRanges(values: Iterable<number>): string {
   const sorted = [...new Set(values)].sort((a, b) => a - b);
@@ -88,13 +88,14 @@ export function plainFile(files: { filename: string; url: string }[]): string | 
 }
 
 /**
- * Splits a font's characters into slices of 1,024 code points. Its marks and joiners go in every slice, because a
- * browser only places a mark on a letter, or joins two characters, when all of them come from the same file.
+ * Splits a font's characters into slices of 1,024 code points. The shared ones that it has, marks and joiners, go in
+ * every slice, because a browser only places a mark on a letter, or joins two characters, when all of them come from the
+ * same file.
  */
-export function sliceMembers(cps: number[]): Map<number, number[]> {
-  const shared = cps.filter(isMarkOrJoiner);
+export function sliceMembers(cps: number[], shared: Set<number>): Map<number, number[]> {
+  const inAll = cps.filter((cp) => shared.has(cp));
   const slices = Map.groupBy(cps, (cp) => cp >> 10);
-  for (const [slice, members] of slices) slices.set(slice, [...new Set([...members.filter((cp) => !isMarkOrJoiner(cp)), ...shared])]);
+  for (const [slice, members] of slices) slices.set(slice, [...new Set([...members.filter((cp) => !shared.has(cp)), ...inAll])]);
   return slices;
 }
 
